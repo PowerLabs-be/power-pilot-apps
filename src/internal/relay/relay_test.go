@@ -128,16 +128,17 @@ func TestLostList(t *testing.T) {
 	}
 }
 
-// Whatever strangers send, a device that the service knows gets its answer.
+// Whatever strangers send, also from the same /48, a device that the service
+// knows gets its answer.
 func TestStrangersTakeNoCallsOfDevices(t *testing.T) {
 	s := newService(t)
 	_, device, _ := ed25519.GenerateKey(nil)
-	if code := call(t, s, device, 1, "192.0.2.1"); code != http.StatusOK {
+	if code := call(t, s, device, 1, "2001:db8:5:100::1"); code != http.StatusOK {
 		t.Fatal(code)
 	}
 	for i := range 300 {
 		stranger := fmt.Sprintf("2001:db8:%x::1", i)
-		for range 10 {
+		for range 200 {
 			post(s, []byte("nonsense"), stranger)
 		}
 		for range 10 {
@@ -145,7 +146,7 @@ func TestStrangersTakeNoCallsOfDevices(t *testing.T) {
 			call(t, s, key, 1, stranger)
 		}
 	}
-	if code := call(t, s, device, 2, "192.0.2.1"); code != http.StatusOK {
+	if code := call(t, s, device, 2, "2001:db8:5:100::1"); code != http.StatusOK {
 		t.Errorf("a device we know: %d", code)
 	}
 	_, key, _ := ed25519.GenerateKey(nil)
@@ -224,10 +225,6 @@ func TestLimiter(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("number %d: %t", i, got[i])
 		}
-	}
-	l = limiter{perAddress: 1, window: time.Minute}
-	if !l.allow(a, now) || l.allow(a, now) || !l.allow(b, now) {
-		t.Error("without a total")
 	}
 	s := slots{perAddress: 1, total: 5}
 	if !s.take(a) || s.take(a) || !s.take(b) {

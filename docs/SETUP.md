@@ -77,7 +77,7 @@ Then `docker compose logs lifeline` shows the key of the service:
 0 devices, key of the service: SHA256:...
 ```
 
-Write that down, the operator tool needs it. The key is in the volume `lifeline`. When that is gone, the service makes a new one and you do `lifeline setup` again. The devices don't care about that key, and are all back in the list within an hour.
+Write that down, the operator tool needs it. The key is in the volume `lifeline`. When that is gone, the service makes a new one and you do `lifeline setup` again. The devices don't care about that key, and are back in the list within an hour. Then do `lifeline run <client> status` once for every client: the service also forgot which devices you connected to, and only keeps a place for those.
 
 | Setting | Meaning |
 |---|---|
@@ -90,7 +90,7 @@ Run one, never two for the same address: a waiting operator and his device have 
 
 Let something outside check both addresses with `/health` behind them, and mail you when one stops saying `ok`. That also has to notice an expired certificate, as devices refuse one.
 
-Anybody on the internet can call the service and make up devices. The list has room for 2000. When it is full, the one that is silent for the longest time goes, but never one that you connected to. So connect to every new device once, as in [step 4](#4-install-it-at-a-client). An attack from very many addresses can still keep you out of the service while it lasts. The way through the tunnel is there for that, see [step 5](#5-point-the-tunnel-at-it).
+Anybody on the internet can call the service and make up devices. The list has room for 2000. When it is full, a device that you never connected to has to go, never one that you did connect to. So connect to every new device once, as in [step 4](#4-install-it-at-a-client). An attack from very many addresses can still keep you out of the service while it lasts. The way through the tunnel is there for that, see [step 5](#5-point-the-tunnel-at-it).
 
 ## 3. Publish
 
@@ -200,6 +200,8 @@ Lifeline does steps 3 and 4 by itself: it restarts Core when that did not respon
 **The disk is full** (`status` shows how much is free): nothing starts then, a restart of the device takes 8 minutes, and `hold-core` is forgotten. So first `delete-backups`, which keeps only the newest backup with Core in it, and then `release-core`.
 
 **`CORE DOWN` while Core works** means that Core only listens on `127.0.0.1`, for a proxy on the device, or only on IPv6. Lifeline can't see it then. It restarts Core once and leaves it alone after that. Switch off **Repair by itself** there.
+
+**A device does not call the service while its tunnel works**: look at `dt_synchronized` and `dt_utc` in `diagnose`, with `--via`. A device with a clock that runs ahead refuses the certificate of the service.
 
 What Lifeline can't solve: no power, no internet, a new Wi-Fi password, a broken disk, a disk that is full of something else than backups, or a Supervisor that does not start.
 

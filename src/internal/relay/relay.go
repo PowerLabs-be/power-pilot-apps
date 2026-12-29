@@ -54,8 +54,8 @@ type service struct {
 	devices *devices
 	access  *access.Server
 
-	polls, newDevices limiter
-	logins            slots // of operators, until they are logged in
+	newDevices limiter
+	logins     slots // of operators, until they are logged in
 
 	mu      sync.Mutex // for the ones below
 	waiters map[string][]*waiter
@@ -134,9 +134,6 @@ func open(config Config) (*service, error) {
 		Config:  config,
 		devices: openDevices(filepath.Join(config.Data, "devices.json")),
 		access:  access.New(hostKey, operators),
-		// Strangers can call too, so what they do may not count for a device we know.
-		// Behind one address there can be many, and each calls once a minute at most
-		polls: limiter{perAddress: 120, window: time.Minute},
 		// After the list is lost, all devices have to come back in one round of calls
 		newDevices: limiter{perAddress: 10, total: maxDevices, window: time.Hour},
 		// Each can take half a MB, and together they have to fit in a small container
@@ -160,14 +157,12 @@ func (s *service) handler(ctx context.Context) http.Handler {
 	return mux
 }
 
-// poll takes the message of a device and tells it who waits.
+// poll takes the message of a device and tells it who waits. Only devices we don't
+// know yet are limited: a limit on all calls would let a neighbour, with the same
+// address or /48, keep a device out. Checking a message costs next to nothing.
 func (s *service) poll(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	from := clientAddress(r, s.TrustedProxies)
-	if !s.polls.allow(from, now) {
-		http.Error(w, "too many messages", http.StatusTooManyRequests)
-		return
-	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, message.MaxSize))
 	if err != nil {
 		http.Error(w, "too long", http.StatusRequestEntityTooLarge)

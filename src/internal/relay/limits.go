@@ -11,9 +11,8 @@ import (
 // limiter counts per address and in total, in a fixed window. Addresses are only
 // in memory, and only until the window ends.
 type limiter struct {
-	perAddress int
-	total      int // zero is no limit
-	window     time.Duration
+	perAddress, total int
+	window            time.Duration
 
 	mu     sync.Mutex
 	ends   time.Time
@@ -27,7 +26,7 @@ func (l *limiter) allow(from netip.Prefix, now time.Time) bool {
 	if !now.Before(l.ends) {
 		l.ends, l.counts, l.all = now.Add(l.window), map[netip.Prefix]int{}, 0
 	}
-	if l.total > 0 && l.all >= l.total || l.counts[from] >= l.perAddress {
+	if l.all >= l.total || l.counts[from] >= l.perAddress {
 		return false
 	}
 	l.counts[from]++

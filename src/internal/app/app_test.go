@@ -78,6 +78,10 @@ func TestHideSecrets(t *testing.T) {
 		"newt --id a --secret from-secrets-yaml x": "newt --id a --secret *** x",
 		`"token": "from-secrets-yaml",`:            `"token": "***",`,
 		"NEWT_SECRET=from-secrets-yaml":            "NEWT_SECRET=***",
+		"Authorization: Bearer from-some-app":      "Authorization: Bearer ***",
+		"api_key=from-some-app":                    "api_key=***",
+		"mqtt://jan:p4ss@10.0.0.5:1883 failed":     "mqtt://jan:***@10.0.0.5:1883 failed",
+		"http://10.0.0.5:8123/a@b":                 "http://10.0.0.5:8123/a@b",
 		"password is wrong":                        "password is wrong",
 		"no token\n2026-12-29 next line":           "no token\n2026-12-29 next line",
 	} {

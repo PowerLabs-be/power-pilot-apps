@@ -107,7 +107,10 @@ func texts(option any) (found []string) {
 
 // secretWords finds secrets that are not in those options, like the ones from
 // secrets.yaml or of another app.
-var secretWords = regexp.MustCompile(`(?i)((?:secret|token|password)["']?(?:[ \t]*[:=][ \t]*|[ \t]+)["']?)[^\s"',]{8,}`)
+var secretWords = regexp.MustCompile(`(?i)((?:secret|token|password|api[_-]?key|bearer)["']?(?:[ \t]*[:=][ \t]*|[ \t]+)["']?)[^\s"',]{8,}`)
+
+// urlPassword finds the one in scheme://user:password@host.
+var urlPassword = regexp.MustCompile(`(://[^\s:/@]*:)[^\s/@]+@`)
 
 // hider hides these secrets, and whatever looks like one.
 func hider(secrets []string) func(string) string {
@@ -119,7 +122,8 @@ func hider(secrets []string) func(string) string {
 	}
 	known := strings.NewReplacer(pairs...)
 	return func(text string) string {
-		return secretWords.ReplaceAllString(known.Replace(text), "${1}"+hidden)
+		text = urlPassword.ReplaceAllString(known.Replace(text), "${1}"+hidden+"@")
+		return secretWords.ReplaceAllString(text, "${1}"+hidden)
 	}
 }
 
