@@ -316,9 +316,13 @@ func TestThroughTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, out)
 	}
-	contains(t, out, "no_current_backup", "127.0.0.1/8", "3, together 4.5 GB", "a line of /supervisor/logs", "a line of /core/logs", "a line of /addons/abc_newt/logs", "boot auto, watchdog false", "newt --secret ***", "token: ***")
+	contains(t, out, "no_current_backup", "127.0.0.1/8", "3, together 4.5 GB", "a line of /supervisor/logs", "a line of /core/logs", "a line of /addons/abc_newt/logs", "boot auto, watchdog false")
+	// In the logs of Core, the host and the tunnel app
+	if strings.Count(out, "newt --secret ***") != 3 || strings.Count(out, "token: ***") != 3 {
+		t.Errorf("did not hide the secrets in all logs:\n%s", out)
+	}
 	out = strings.Replace(out, "\a", "", 1) // our own bell, when the device connected
-	if strings.Contains(out, fake.Secret) || strings.Contains(out, "from-secrets-yaml") && !strings.Contains(out, "/core/logs") || strings.ContainsAny(out, "\x1b\x07") {
+	if strings.Contains(out, fake.Secret) || strings.Contains(out, "from-secrets-yaml") || strings.ContainsAny(out, "\x1b\x07") {
 		t.Errorf("shows a secret or controls the screen:\n%s", out)
 	}
 	out, _ = o.tool("run", "jan", "log")

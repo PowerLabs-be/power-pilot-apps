@@ -32,7 +32,7 @@ func (a *app) diagnose(ctx context.Context, out io.Writer) {
 	}
 
 	a.status(out)
-	section("Service", nil, fmt.Sprintf("last call that worked, how long ago: %s\ncertificate only right on another date: %t",
+	section("Service", nil, fmt.Sprintf("last call that worked, how long ago: %s\ncertificate only right on a later date: %t",
 		ago(a.lastCall().worked), a.internet.dateSkipped.Load()))
 	info, err := a.Supervisor.Facts(ctx, "/info")
 	section("System", err, facts(info, "state", "supervisor", "homeassistant", "hassos", "docker", "machine", "channel", "supported"))
@@ -60,7 +60,7 @@ func (a *app) diagnose(ctx context.Context, out io.Writer) {
 		if secretsErr != nil {
 			err = fmt.Errorf("left out, as it is not known what to hide in it: %w", secretsErr)
 		}
-		section("Log of "+app.Name, err, secretWords.ReplaceAllString(text, "${1}"+hidden))
+		section("Log of "+app.Name, err, text)
 	}
 }
 
@@ -105,10 +105,11 @@ func texts(option any) (found []string) {
 	return found
 }
 
-// secretWords finds secrets that are not in the options themselves, like those
-// from secrets.yaml.
-var secretWords = regexp.MustCompile(`(?i)((?:secret|token|password)["']?(?:\s*[:=]\s*|\s+)["']?)[^\s"',]{8,}`)
+// secretWords finds secrets that are not in those options, like the ones from
+// secrets.yaml or of another app.
+var secretWords = regexp.MustCompile(`(?i)((?:secret|token|password)["']?(?:[ \t]*[:=][ \t]*|[ \t]+)["']?)[^\s"',]{8,}`)
 
+// hider hides these secrets, and whatever looks like one.
 func hider(secrets []string) func(string) string {
 	// The longest first, as one can be a part of another
 	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
@@ -116,7 +117,10 @@ func hider(secrets []string) func(string) string {
 	for _, secret := range secrets {
 		pairs = append(pairs, secret, hidden)
 	}
-	return strings.NewReplacer(pairs...).Replace
+	known := strings.NewReplacer(pairs...)
+	return func(text string) string {
+		return secretWords.ReplaceAllString(known.Replace(text), "${1}"+hidden)
+	}
 }
 
 // describeApps lists what the tunnel and we ourselves depend on: does an app run,

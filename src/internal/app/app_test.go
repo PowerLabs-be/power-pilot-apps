@@ -79,8 +79,9 @@ func TestHideSecrets(t *testing.T) {
 		`"token": "from-secrets-yaml",`:            `"token": "***",`,
 		"NEWT_SECRET=from-secrets-yaml":            "NEWT_SECRET=***",
 		"password is wrong":                        "password is wrong",
+		"no token\n2026-12-29 next line":           "no token\n2026-12-29 next line",
 	} {
-		if got := secretWords.ReplaceAllString(line, "${1}"+hidden); got != want {
+		if got := hider(nil)(line); got != want {
 			t.Errorf("%q becomes %q", line, got)
 		}
 	}
