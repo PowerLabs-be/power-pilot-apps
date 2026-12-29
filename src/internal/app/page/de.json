@@ -55,8 +55,10 @@
   "what_diagnose": "Informationen gesammelt, um ein Problem zu finden",
   "what_log": "Diese Liste gelesen",
   "what_web": "Bildschirme von Power Pilot geöffnet",
+  "what_new-id": "Neue Geräte-ID erstellt",
   "why_tunnel-error": "ihre App war mit einem Fehler gestoppt",
   "why_tunnel-check": "sie funktionierte nicht mehr",
   "why_core-down": "in der letzten Stunde mindestens die Hälfte der Zeit keine Antwort",
-  "why_core-still-down": "ein Neustart hatte nicht geholfen"
+  "why_core-still-down": "ein Neustart hatte nicht geholfen",
+  "why_id-damaged": "die Datei mit der alten war beschädigt"
 }

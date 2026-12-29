@@ -27,25 +27,27 @@ func Write(path string, data []byte) error {
 	return os.Rename(path+".new", path)
 }
 
-// Key reads the private key in a file. Without a usable one it makes a new key.
-// With an error there is a key too, but the next start gets another one.
-func Key(path string) (ed25519.PrivateKey, error) {
+// Key reads the private key in a file. Without a usable one it makes a new key, and
+// lost says that there was one before. With an error there is a key too, but the
+// next start gets another one.
+func Key(path string) (key ed25519.PrivateKey, lost bool, err error) {
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if key, err := ssh.ParseRawPrivateKey(data); err == nil {
 			if key, ok := key.(*ed25519.PrivateKey); ok {
-				return *key, nil
+				return *key, false, nil
 			}
 		}
 		log.Printf("%s is damaged, making a new key", path)
 	}
-	_, key, _ := ed25519.GenerateKey(rand.Reader) // never fails
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return key, err
+	lost = !errors.Is(err, fs.ErrNotExist)
+	_, key, _ = ed25519.GenerateKey(rand.Reader) // never fails
+	if err != nil && lost {
+		return key, lost, err
 	}
 	block, err := ssh.MarshalPrivateKey(key, "")
 	if err != nil {
-		return key, err
+		return key, lost, err
 	}
-	return key, Write(path, pem.EncodeToMemory(block))
+	return key, lost, Write(path, pem.EncodeToMemory(block))
 }

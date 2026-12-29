@@ -55,8 +55,10 @@
   "what_diagnose": "Informatie verzameld om een probleem te vinden",
   "what_log": "Deze lijst gelezen",
   "what_web": "De schermen van Power Pilot geopend",
+  "what_new-id": "Een nieuw toestel-ID gemaakt",
   "why_tunnel-error": "de app ervan was gestopt met een fout",
   "why_tunnel-check": "ze werkte niet meer",
   "why_core-down": "het reageerde het laatste uur minstens de helft van de tijd niet",
-  "why_core-still-down": "een herstart had niet geholpen"
+  "why_core-still-down": "een herstart had niet geholpen",
+  "why_id-damaged": "het bestand met het oude was beschadigd"
 }

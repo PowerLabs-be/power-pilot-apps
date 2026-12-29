@@ -55,8 +55,10 @@
   "what_diagnose": "Informations rassemblées pour trouver un problème",
   "what_log": "Cette liste consultée",
   "what_web": "Écrans de Power Pilot ouverts",
+  "what_new-id": "Nouvel ID créé pour l'appareil",
   "why_tunnel-error": "son application s'était arrêtée sur une erreur",
   "why_tunnel-check": "elle ne fonctionnait plus",
   "why_core-down": "aucune réponse pendant au moins la moitié de la dernière heure",
-  "why_core-still-down": "un redémarrage n'avait pas suffi"
+  "why_core-still-down": "un redémarrage n'avait pas suffi",
+  "why_id-damaged": "le fichier avec l'ancien était endommagé"
 }

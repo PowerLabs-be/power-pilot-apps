@@ -55,8 +55,10 @@
   "what_diagnose": "Collected information to find a problem",
   "what_log": "Read this list",
   "what_web": "Opened the screens of Power Pilot",
+  "what_new-id": "Made a new device ID",
   "why_tunnel-error": "its app had stopped with an error",
   "why_tunnel-check": "it did not work anymore",
   "why_core-down": "it did not respond for at least half of the last hour",
-  "why_core-still-down": "a restart had not helped"
+  "why_core-still-down": "a restart had not helped",
+  "why_id-damaged": "the file with the old one was damaged"
 }

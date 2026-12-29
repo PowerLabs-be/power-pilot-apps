@@ -23,10 +23,10 @@ const (
 // so it has names of commands and reasons, not sentences.
 type entry struct {
 	Time   time.Time `json:"time"`
-	What   string    `json:"what"`             // a command, or "web"
+	What   string    `json:"what"`             // a command, "web" or "new-id"
 	Detail string    `json:"detail,omitempty"` // the version of core-version
-	By     string    `json:"by,omitempty"`     // the operator, empty for a repair of our own
-	Why    string    `json:"why,omitempty"`    // for a repair of our own
+	By     string    `json:"by,omitempty"`     // the operator, empty for what we did ourselves
+	Why    string    `json:"why,omitempty"`    // for what we did ourselves
 	Failed string    `json:"failed,omitempty"` // what went wrong
 }
 

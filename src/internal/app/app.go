@@ -145,9 +145,13 @@ func prepare(config Config) (*app, error) {
 	if err := json.Unmarshal(data, &a.options); err != nil {
 		return nil, fmt.Errorf("options: %w", err)
 	}
-	if a.identity, err = disk.Key(filepath.Join(a.Data, "identity")); err != nil {
+	var lost bool
+	if a.identity, lost, err = disk.Key(filepath.Join(a.Data, "identity")); err != nil {
 		// Reachable under a new ID until the next start beats not reachable
 		log.Printf("can't keep the identity: %v", err)
+	}
+	if lost {
+		a.journal.add(entry{Time: time.Now(), What: "new-id", Why: "id-damaged"})
 	}
 	hostKey, err := ssh.NewSignerFromKey(a.identity)
 	if err != nil {

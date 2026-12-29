@@ -135,11 +135,11 @@ func TestLanguages(t *testing.T) {
 
 // Every name that can be on the page needs a text.
 func TestPageKnowsAllNames(t *testing.T) {
-	names := []string{"what_web"}
+	names := []string{"what_web", "what_new-id"}
 	for _, what := range []string{"status", "diagnose", "log", "restart-tunnel", "restart-core", "safe-mode", "core-version", "hold-core", "release-core", "delete-backups", "reboot"} {
 		names = append(names, "what_"+what)
 	}
-	for _, why := range []string{"tunnel-error", "tunnel-check", "core-down", "core-still-down"} {
+	for _, why := range []string{"tunnel-error", "tunnel-check", "core-down", "core-still-down", "id-damaged"} {
 		names = append(names, "why_"+why)
 	}
 	for _, name := range names {
@@ -160,13 +160,42 @@ func TestCallBeforeAnOutageProvesNothing(t *testing.T) {
 	}
 }
 
-func TestStartsWithoutPlaceForTheIdentity(t *testing.T) {
+// testConfig is what an app needs to start.
+func testConfig(t *testing.T) Config {
 	data, trust := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(data, "options.json"), []byte("{}"), 0o600)
 	os.WriteFile(filepath.Join(trust, "operators"), []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test\n"), 0o600)
 	os.WriteFile(filepath.Join(trust, "servers"), []byte("https://lifeline.example\n"), 0o600)
-	os.Mkdir(filepath.Join(data, "identity"), 0o700) // can't be read, and can't be replaced
-	a, err := prepare(Config{Data: data, Trust: trust, Minute: time.Minute})
+	return Config{Data: data, Trust: trust, Minute: time.Minute}
+}
+
+func TestDamagedIdentity(t *testing.T) {
+	config := testConfig(t)
+	start := func() *app {
+		a, err := prepare(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	first := start()
+	if log := start().journal.newest(); len(log) > 0 {
+		t.Errorf("on a good device: %v", log)
+	}
+	os.WriteFile(filepath.Join(config.Data, "identity"), []byte("half a k"), 0o600)
+	second := start()
+	if log := second.journal.newest(); second.id == first.id || len(log) != 1 || log[0].What != "new-id" {
+		t.Errorf("%s became %s, log: %v", first.id, second.id, log)
+	}
+	if third := start(); third.id != second.id || len(third.journal.newest()) != 1 {
+		t.Error("did not keep the new identity")
+	}
+}
+
+func TestStartsWithoutPlaceForTheIdentity(t *testing.T) {
+	config := testConfig(t)
+	os.Mkdir(filepath.Join(config.Data, "identity"), 0o700) // can't be read, and can't be replaced
+	a, err := prepare(config)
 	if err != nil {
 		t.Fatal(err)
 	}

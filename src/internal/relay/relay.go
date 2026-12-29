@@ -122,7 +122,7 @@ func open(config Config) (*service, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := disk.Key(filepath.Join(config.Data, "host_key"))
+	key, _, err := disk.Key(filepath.Join(config.Data, "host_key"))
 	if err != nil {
 		return nil, err
 	}
