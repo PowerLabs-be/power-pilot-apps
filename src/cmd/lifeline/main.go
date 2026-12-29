@@ -21,7 +21,8 @@ import (
 
 const usage = `lifeline: help a client whose system can't be reached
 
-  lifeline setup <url> [<fallback url>] <key of the service> [--key file] [--agent socket]
+  lifeline setup <url> [<fallback url>] <key of the service> --key <file> [--agent <socket>]
+                                          with --agent, the file of the public key
   lifeline list
   lifeline add <client> <device ID>       use the ID on the client's Lifeline page
   lifeline remove <client>
@@ -185,7 +186,10 @@ func fetchList(c *config) ([]message.Device, error) {
 		return nil, err
 	}
 	ssh.Args = append(ssh.Args, "--", serviceName, "list")
-	ssh.Stderr = os.Stderr
+	// What the service says also comes out here. As this is not a screen for ssh, it
+	// does not say itself that the key waits for a touch
+	ssh.Stderr = screen{os.Stderr}
+	fmt.Fprintln(os.Stderr, "Logging in at the service. A hardware key wants its PIN and a touch.")
 	out, err := ssh.Output()
 	if err != nil {
 		return nil, err

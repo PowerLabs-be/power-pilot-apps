@@ -574,6 +574,9 @@ func TestStranger(t *testing.T) {
 	if out, err := bad.tool("setup", w.service, "SHA256:"+strings.Repeat("A", 43), "--key", key); err == nil {
 		t.Errorf("accepted a service with another key: %s", out)
 	}
+	if out, err := bad.tool("setup", w.service, w.serviceKey); err == nil || !strings.Contains(out, "which key") {
+		t.Errorf("would offer all keys of the agent: %s", out)
+	}
 	if len(w.status(w.device).Log) != 0 {
 		t.Error("a stranger is in the log")
 	}

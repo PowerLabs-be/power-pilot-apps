@@ -32,7 +32,7 @@ var clientName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // their device: that is all we need to know of them.
 type config struct {
 	URLs  []string `json:"urls"` // of the service, the main one first
-	Key   string   `json:"key,omitempty"`
+	Key   string   `json:"key"`  // file, with an agent that of the public key
 	Agent string   `json:"agent,omitempty"`
 
 	dir   string
@@ -118,15 +118,15 @@ func (c *config) writeSSHConfig() error {
 }
 
 func (c *config) setup(ctx context.Context, urls []string, fingerprint, keyFile, agent string) error {
-	if keyFile != "" {
-		full, err := filepath.Abs(keyFile)
-		if err != nil {
-			return err
-		}
-		if _, err := os.Stat(full); err != nil {
-			return err
-		}
-		keyFile = full
+	if keyFile == "" {
+		return errors.New("which key do you use? Add --key and its file, or that of the public key when it is in an --agent")
+	}
+	keyFile, err := filepath.Abs(keyFile)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(keyFile); err != nil {
+		return err
 	}
 	c.URLs, c.Key, c.Agent = nil, keyFile, agent
 	for _, url := range urls {
@@ -189,7 +189,7 @@ func (c *config) remove(name string) error {
 
 // ssh starts the ssh program with our settings only, not those of the user.
 func (c *config) ssh(name, via string) (*exec.Cmd, error) {
-	if c.known[serviceName] == nil {
+	if c.known[serviceName] == nil || c.Key == "" {
 		return nil, errors.New("run lifeline setup first")
 	}
 	if c.known[name] == nil {
@@ -237,10 +237,8 @@ func (c *config) sshConfig() (string, error) {
 	}
 	p("Host *")
 	p("  User operator")
-	if c.Key != "" {
-		p("  IdentityFile \"%s\"", c.Key)
-		p("  IdentitiesOnly yes")
-	}
+	p("  IdentityFile \"%s\"", c.Key)
+	p("  IdentitiesOnly yes") // so nobody sees which other keys the agent has
 	if c.Agent != "" {
 		p("  IdentityAgent \"%s\"", c.Agent)
 	}

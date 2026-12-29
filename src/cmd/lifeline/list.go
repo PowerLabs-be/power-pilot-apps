@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -53,7 +54,7 @@ func table(c *config, devices []message.Device, now time.Time) string {
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "CLIENT\tDEVICE ID\tSTATE\tSEEN\tLIFELINE\tCORE\tSUPERVISOR\tOS\tMACHINE\tWARNINGS")
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s\t%s\n", r.name, clean(r.text))
+		fmt.Fprintf(w, "%s\t%s\n", r.name, clean(r.text, "\t"))
 	}
 	w.Flush()
 	if len(rows) == 0 {
@@ -118,12 +119,21 @@ func short(d time.Duration) string {
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }
 
-// clean keeps text of the service from controlling the screen.
-func clean(text string) string {
+// clean keeps text of the service from controlling the screen. All control
+// characters go, but for these.
+func clean(text, but string) string {
 	return strings.Map(func(r rune) rune {
-		if r < ' ' && r != '\t' || r >= 0x7f && r < 0xa0 {
+		if (r < ' ' || r >= 0x7f && r < 0xa0) && !strings.ContainsRune(but, r) {
 			return -1
 		}
 		return r
 	}, text)
+}
+
+// screen shows lines of text of the service.
+type screen struct{ io.Writer }
+
+func (s screen) Write(p []byte) (int, error) {
+	_, err := io.WriteString(s.Writer, clean(string(p), "\t\n"))
+	return len(p), err
 }

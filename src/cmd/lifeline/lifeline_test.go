@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"flag"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func testConfig(t *testing.T) *config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.URLs = []string{"https://lifeline.example"}
+	c.URLs, c.Key = []string{"https://lifeline.example"}, "/home/me/key.pub"
 	c.known[serviceName] = newKey()
 	return c
 }
@@ -92,6 +93,14 @@ func TestSSHArguments(t *testing.T) {
 	c.Key = "/tmp/\"\n  ProxyCommand x"
 	if _, err := c.sshConfig(); err == nil {
 		t.Error("a path can add settings")
+	}
+}
+
+func TestScreen(t *testing.T) {
+	var out strings.Builder
+	fmt.Fprint(screen{&out}, "no\x1b]0;title\x07 entry\r\nfor \u009b2Jyou\x9b\n")
+	if got := out.String(); got != "no]0;title entry\nfor 2Jyou\ufffd\n" {
+		t.Errorf("got %q", got)
 	}
 }
 

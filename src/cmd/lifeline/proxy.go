@@ -43,6 +43,7 @@ func proxy(ctx context.Context, urls []string) error {
 		return err
 	}
 	defer conn.Close()
+	ws.SetReadLimit(1 << 20) // the largest packet of SSH is 256 KB
 	go func() {
 		io.Copy(conn, os.Stdin)
 		conn.Close()

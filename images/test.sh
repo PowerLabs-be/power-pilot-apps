@@ -87,7 +87,7 @@ step "The operator finds the device"
 fingerprint="$(docker logs "$name-service" 2>&1 | grep -o 'SHA256:.*')"
 operator lifeline setup https://service:8443 "$fingerprint" --key /key --agent none
 for _ in $(seq 80); do
-  if grep -q "$id" <<<"$(operator lifeline list)"; then break; fi
+  if grep -q "$id" <<<"$(operator lifeline list 2>/dev/null)"; then break; fi
   sleep 1
 done
 operator lifeline list
