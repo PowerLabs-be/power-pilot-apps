@@ -18,6 +18,6 @@ Restart the app after a change. What is off here, nobody can switch on from outs
 
 ## What is sent
 
-Versions, the kind of device, whether Power Pilot and the tunnel work, roughly how much room is left on the disk, and the last repair. No names, addresses, rooms, devices, measurements or passwords.
+Versions, the kind of device, whether Power Pilot and the tunnel work, whether Power Pilot is in safe mode, whether technicians may connect, roughly how much room is left on the disk, and the last repair. No names, addresses, rooms, devices, measurements or passwords.
 
 Technicians only see more when they connect. Each time is in the list on the page.

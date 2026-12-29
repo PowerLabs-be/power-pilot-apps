@@ -30,7 +30,7 @@ A normal key (`-t ed25519`, with a passphrase) works too, but can be copied by w
 
 It needs little: one small server with Docker, a name, and a certificate. Choose another provider than the one of the tunnel server, and preferably a domain at another registrar. If the two share something, they also go down together.
 
-Put its address in [trust/servers](../trust/servers), like `https://lifeline.example.org`. A second line is a fallback on another domain. It can point to the same server: that helps when the first domain has a problem.
+Put its address in [trust/servers](../trust/servers), like `https://lifeline.example.org`. A second line is a fallback on another domain, like `https://lifeline.example.net`. It has to lead to the same service, and helps when the first domain has a problem.
 
 [Publish](#3-publish) first, because the keys are built into the image. Then, on the server, a `compose.yaml` with [Caddy](https://caddyserver.com) in front, which gets the certificate by itself:
 
@@ -48,22 +48,36 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    command: caddy reverse-proxy --from lifeline.example.org --to lifeline:8080
     ports: ["80:80", "443:443"]
+    configs:
+      - source: caddy
+        target: /etc/caddy/Caddyfile
     volumes:
       - caddy:/data
+configs:
+  caddy:
+    content: |
+      lifeline.example.org, lifeline.example.net {
+        reverse_proxy lifeline:8080
+      }
 volumes:
   lifeline:
   caddy:
 ```
 
-`docker compose up -d`, and then `docker compose logs lifeline` shows the key of the service:
+It needs Docker Compose 2.23 or newer. Start it with `docker compose up -d`. Every address has to say `ok`:
+
+```bash
+curl https://lifeline.example.org/health https://lifeline.example.net/health
+```
+
+Then `docker compose logs lifeline` shows the key of the service:
 
 ```
 0 devices, key of the service: SHA256:...
 ```
 
-Write that down, the operator tool needs it. The key is in the volume `lifeline`. When that is gone, the service makes a new one and you do `lifeline setup` again. Devices don't notice.
+Write that down, the operator tool needs it. The key is in the volume `lifeline`. When that is gone, the service makes a new one and you do `lifeline setup` again. The devices don't care about that key, and are all back in the list within an hour.
 
 | Setting | Meaning |
 |---|---|
@@ -74,7 +88,7 @@ Write that down, the operator tool needs it. The key is in the volume `lifeline`
 
 Run one, never two for the same address: a waiting operator and his device have to meet in the same one. On Cloud Run that means at most one instance, one that never sleeps, a request timeout of 60 minutes, and a volume for `/data`. We did not try Cloud Run.
 
-Let something outside check `https://lifeline.example.org/healthz`, and mail you when it stops saying `ok`.
+Let something outside check both addresses with `/health` behind them, and mail you when one stops saying `ok`.
 
 ## 3. Publish
 
@@ -126,11 +140,24 @@ While you are there, make newt itself safer: `DISABLE_SSH=true` and `DISABLE_CLI
 
 ## 6. Every day
 
-Get `lifeline` for your computer from the [releases](https://github.com/PowerLabs-be/power-pilot-apps/releases), and once:
+Install the tool, and do this again for a new version. On a Mac with an Apple processor:
 
 ```bash
-lifeline setup https://lifeline.example.org SHA256:... --key ~/.ssh/lifeline-1
+curl -fLo lifeline https://github.com/PowerLabs-be/power-pilot-apps/releases/download/lifeline-1.0.0/lifeline-darwin-arm64
+gh attestation verify lifeline --repo PowerLabs-be/power-pilot-apps
+sudo mkdir -p /usr/local/bin
+sudo install -m 755 lifeline /usr/local/bin/lifeline
 ```
+
+The [releases](https://github.com/PowerLabs-be/power-pilot-apps/releases) have the names of the files for other computers. Use `curl` and not the browser: macOS blocks what a browser downloads, as the tool is not signed with a certificate of Apple. The second line checks that our own workflow built it. It needs the [GitHub CLI](https://cli.github.com), and may be left out.
+
+Then once, with the addresses in the order of `trust/servers`:
+
+```bash
+lifeline setup https://lifeline.example.org https://lifeline.example.net SHA256:... --key ~/.ssh/lifeline-1
+```
+
+The tool uses the second address when the first one does not answer.
 
 With a key in 1Password: `--key` with the file of the **public** key, and `--agent` with the socket of 1Password.
 
@@ -141,26 +168,33 @@ With a key in 1Password: `--key` with the file of the **public** key, and `--age
 | See the screens of the client | `lifeline open jan` |
 | Restart the tunnel | `lifeline run jan restart-tunnel` |
 | Restart Core | `lifeline run jan restart-core` |
+| Make room on a full disk | `lifeline run jan delete-backups` |
 | All commands | `lifeline run jan help` |
 
-Without `--via` the tool waits until the device calls: 12 minutes at most when all is well, 2 or 3 when something is broken. After that it calls every minute for half an hour, so the next commands are quick.
+Without `--via` the tool waits until the device calls: 12 minutes at most when all is well, 2 or 3 when something is broken. After that it calls every minute for half an hour, so the next commands are quick. Your computer beeps when the device is there. You then have 2 minutes to log in: `ssh` asks for the PIN and a touch of your key once for the service, and once more for the device.
 
 **Core does not come up**, in this order:
 
-1. `status`. When the Supervisor is still starting it waits for Core, 10 to 25 minutes, and refuses almost everything.
+1. `status`. When the Supervisor is still starting it waits for Core, 20 to 50 minutes with a Core that hangs, and refuses almost everything.
 2. `diagnose`, and read the log of Core.
 3. `restart-core`.
 4. `safe-mode`: Core without custom integrations. Our own integration still runs in it.
-5. `core-version 2026.12.3`: another version. An older one may not understand the data of a newer one. Then restore the backup from before the update, on the page of Core.
+5. `core-version 2026.12.3`: another version. An older one may not understand the data of a newer one. Then restore the backup from before the update, in Power Pilot. Restore only Power Pilot, and leave all apps unticked: with Lifeline in it, the device gets a new ID and you are locked out until you add that one.
 6. `hold-core` when the Supervisor keeps waiting: the device restarts and leaves Core off. A minute later the Supervisor listens again. Use `safe-mode` or `core-version` then, and at the end always `release-core`. Without that, Core stays off at the next restart.
 
-What Lifeline can't solve: no power, no internet, a new Wi-Fi password, a broken disk, or a Supervisor that does not start.
+**The disk is full** (`status` shows how much is free): nothing starts then, a restart of the device takes 8 minutes, and `hold-core` is forgotten. So first `delete-backups`, which keeps only the newest backup with Core in it, and then `release-core`.
+
+Lifeline does the first steps by itself: it restarts Core when it was down for half an hour, or for half of an hour when it comes and goes. Another half hour later it starts safe mode, once a day at most. After a restart of the device, the Supervisor first waits for Core. So it can take an hour and a half before safe mode is there.
+
+**`CORE DOWN` while Core works** means that Core only listens on `127.0.0.1`, for a proxy on the device. Lifeline can't see it then. It restarts Core once and leaves it alone after that. Switch off **Repair by itself** there.
+
+What Lifeline can't solve: no power, no internet, a new Wi-Fi password, a broken disk, a disk that is full of something else than backups, or a Supervisor that does not start.
 
 **After a restore of a full backup, or on a new device**, Lifeline makes a new key and so gets a new ID. That is on purpose, a backup could end up on a second device. Do `lifeline remove jan` and `lifeline add` again. The old ID disappears from the list after half a year, or at once with `ssh -F ~/.config/lifeline/ssh_config lifeline-service forget <ID>`.
 
 **`TWO BOXES USE THIS ID`** in the list means that somebody copied a disk. Remove Lifeline on the copy and install it again.
 
-Your clients are only in `~/.config/lifeline` on your computer. Include that folder in your backup.
+Your clients are only in `~/.config/lifeline` on your computer. Include that folder in your backup. On another computer, put it back and do `lifeline setup` again when your key is in another place.
 
 ## 7. A key is lost or stolen
 
