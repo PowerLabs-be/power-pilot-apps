@@ -182,11 +182,11 @@ Without `--via` the tool waits until the device calls: 12 minutes at most when a
 5. `core-version 2026.12.3`: another version. An older one may not understand the data of a newer one. Then restore the backup from before the update, in Power Pilot. Restore only Power Pilot, and leave all apps unticked: with Lifeline in it, the device gets a new ID and you are locked out until you add that one.
 6. `hold-core` when the Supervisor keeps waiting: the device restarts and leaves Core off. A minute later the Supervisor listens again. Use `safe-mode` or `core-version` then, and at the end always `release-core`. Without that, Core stays off at the next restart.
 
+Lifeline does steps 3 and 4 by itself: it restarts Core when that did not respond for 30 of the last 60 minutes. If that happens again after the restart, it starts safe mode, once a day at most. After a restart of the device, the Supervisor first waits for Core, so it can take an hour and a half before safe mode is there.
+
 **The disk is full** (`status` shows how much is free): nothing starts then, a restart of the device takes 8 minutes, and `hold-core` is forgotten. So first `delete-backups`, which keeps only the newest backup with Core in it, and then `release-core`.
 
-Lifeline does the first steps by itself: it restarts Core when it was down for half an hour, or for half of an hour when it comes and goes. Another half hour later it starts safe mode, once a day at most. After a restart of the device, the Supervisor first waits for Core. So it can take an hour and a half before safe mode is there.
-
-**`CORE DOWN` while Core works** means that Core only listens on `127.0.0.1`, for a proxy on the device. Lifeline can't see it then. It restarts Core once and leaves it alone after that. Switch off **Repair by itself** there.
+**`CORE DOWN` while Core works** means that Core only listens on `127.0.0.1`, for a proxy on the device, or only on IPv6. Lifeline can't see it then. It restarts Core once and leaves it alone after that. Switch off **Repair by itself** there.
 
 What Lifeline can't solve: no power, no internet, a new Wi-Fi password, a broken disk, a disk that is full of something else than backups, or a Supervisor that does not start.
 
