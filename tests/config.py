@@ -31,6 +31,8 @@ options = set(config["schema"])
 for language in ("en", "nl", "fr", "de"):
     texts = check(SCHEMA_APP_TRANSLATIONS, folder / "translations" / f"{language}.yaml")
     assert set(texts["configuration"]) == options, f"{language}: not the same options"
+# Devices install what is here, and nothing but this check says that it is ours
+assert config["image"] == "ghcr.io/powerlabs-be/power-pilot-lifeline", f"not our image: {config['image']}"
 assert validate_profile(config["slug"], folder / "apparmor.txt")
 
 for risky in ("host_network", "docker_api", "full_access", "homeassistant_api", "auth_api", "host_dbus", "host_pid"):

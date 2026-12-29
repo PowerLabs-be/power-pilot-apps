@@ -23,7 +23,7 @@ Every ten minutes the app calls our service. If an operator waits there, the app
 | The tunnel, or a login of it | The same, and the Lifeline page, which has no buttons and no secrets |
 | Another app on the device | The same |
 | The key of an operator | Everything. So use hardware keys, see [SETUP](docs/SETUP.md) |
-| This repository or the image registry | Everything, after an update |
+| This repository or the image registry | Everything, after an update. So nobody else can write to it, see [SETUP](docs/SETUP.md#3-publish) |
 
 ## What is where
 
@@ -48,7 +48,7 @@ Both use throw-away keys, a fake Supervisor and the real `ssh` program. They don
 ## Release
 
 1. **Actions > Publish > Run workflow** on `main`, with the new version, and approve it. That tests, publishes and signs the images, and makes a release with the operator tool.
-2. **Devices do not get it yet.** Change `version` in [lifeline/config.yaml](lifeline/config.yaml), write a line in [lifeline/CHANGELOG.md](lifeline/CHANGELOG.md), and push that. In this order: a device that sees a version without an image shows an error.
+2. **Devices do not get it yet.** Make a pull request that changes `version` in [lifeline/config.yaml](lifeline/config.yaml) and has a line in [lifeline/CHANGELOG.md](lifeline/CHANGELOG.md). Merging it is what brings the version to the devices: they install what is on `main`. In this order, as a device that sees a version without an image shows an error.
 3. Put the new version of the service on its server, see [SETUP](docs/SETUP.md#2-run-the-service).
 
 Not in the same week as an update of the tunnel app. If one of the two goes wrong, the other one is the way to repair it.

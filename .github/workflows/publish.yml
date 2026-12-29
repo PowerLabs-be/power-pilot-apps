@@ -1,7 +1,8 @@
 # Publishes a version of the app, the service and the operator tool. Only by hand,
 # on main, and after approval in the environment "release".
 #
-# Devices get it later, when "version" in lifeline/config.yaml changes.
+# Devices get it later, when "version" in lifeline/config.yaml changes on main. The
+# approval here does not guard that file.
 name: Publish
 
 on:
@@ -134,5 +135,5 @@ jobs:
             --notes "The files are the tool for operators. Devices get the app from the app store."
           {
             echo
-            echo "**Devices do not get $VERSION yet.** Change \`version\` in \`lifeline/config.yaml\` and push that."
+            echo "**Devices do not get $VERSION yet.** Change \`version\` in \`lifeline/config.yaml\` with a pull request."
           } >>"$GITHUB_STEP_SUMMARY"

@@ -28,7 +28,7 @@ A normal key (`-t ed25519`, with a passphrase) works too, but can be copied by w
 
 ## 2. Run the service
 
-It needs little: one small server with Docker, a name, and a certificate. Choose another provider than the one of the tunnel server, and preferably a domain at another registrar. If the two share something, they also go down together.
+It needs little: one small server with Docker, a name, and a certificate. The service itself has enough with 256 MB of memory. Choose another provider than the one of the tunnel server, and preferably a domain at another registrar. If the two share something, they also go down together.
 
 Put its address in [trust/servers](../trust/servers), like `https://lifeline.example.org`. A second line is a fallback on another domain, like `https://lifeline.example.net`. It has to lead to the same service, and helps when the first domain has a problem.
 
@@ -81,23 +81,30 @@ Write that down, the operator tool needs it. The key is in the volume `lifeline`
 
 | Setting | Meaning |
 |---|---|
-| `TRUSTED_PROXIES` | How many proxies are in front, 0 when there is none. Too high, and anybody can pretend to be another address |
+| `TRUSTED_PROXIES` | How many proxies are in front, 0 when there is none. Too high, and anybody can pretend to be another address. Too low, and all devices together get the limits of one address |
 | `PORT` | 8080 when empty |
 | `TLS_CERT`, `TLS_KEY` | Files, to do TLS without a proxy. Restart the service after a new certificate |
 | `DATA_DIR` | `/data` when empty |
 
 Run one, never two for the same address: a waiting operator and his device have to meet in the same one. On Cloud Run that means at most one instance, one that never sleeps, a request timeout of 60 minutes, and a volume for `/data`. We did not try Cloud Run.
 
-Let something outside check both addresses with `/health` behind them, and mail you when one stops saying `ok`.
+Let something outside check both addresses with `/health` behind them, and mail you when one stops saying `ok`. That also has to notice an expired certificate, as devices refuse one.
+
+Anybody on the internet can call the service and make up devices. The list has room for 2000. When it is full, the one that is silent for the longest time goes, but never one that you connected to. So connect to every new device once, as in [step 4](#4-install-it-at-a-client). An attack from very many addresses can still keep you out of the service while it lasts. The way through the tunnel is there for that, see [step 5](#5-point-the-tunnel-at-it).
 
 ## 3. Publish
+
+**Devices install what is on `main`.** They look in `lifeline/config.yaml` there, and take the image that it names as soon as the version in it changes. No approval stands in between. So whoever can write to this repository can run anything on every device. Give nobody else write access, and no GitHub App either.
 
 Once, on GitHub:
 
 - Make the repository `PowerLabs-be/power-pilot-apps`, public, and push. **Its address can't change later**: devices that installed the app get no updates then.
-- **Settings > Environments**: make `release`, with yourself as required reviewer, and only for the branch `main`.
-- **Settings > Rules**: nobody can force push to `main` or delete it.
-- Two-step login with a hardware key for everybody in the organization. Who can publish here can run anything on every device.
+- **Settings > Rules > Rulesets**: make a branch ruleset for the default branch. Set it to **Active**, and leave the bypass list empty, so it also holds for you. Switch on:
+  - **Restrict deletions** and **Block force pushes**.
+  - **Require a pull request before merging**, with 0 approvals: GitHub does not let you approve your own.
+  - **Require status checks to pass**, with these three, from GitHub Actions: `Test`, `Images on amd64` and `Images on aarch64`. A pull request shows them with the name of the workflow in front, like `Test / Images on amd64`. One of the things they check is that the image is ours.
+- **Settings > Environments**: make `release`, with yourself as required reviewer, and only for the branch `main`. This guards the publishing of our own images, and not what devices install.
+- Two-step login with a hardware key for everybody in the organization. An owner can switch all rules off, and so can a thief with the account of one.
 
 Then **Actions > Publish > Run workflow**, version `1.0.0`. It stops when there is no operator or no service in `trust/`. The first time, make both packages public: in the organization, **Packages**, the package, **Package settings > Change visibility**.
 
@@ -119,6 +126,8 @@ lifeline add jan-peeters ABCD-EFGH-IJKL-2345   # the ID from the page of the cli
 lifeline run jan-peeters status
 ```
 
+Don't skip the last one: from then on the service keeps this device in its list, whatever strangers send to it. That needs the way through the service, so without `--via`.
+
 Typing the ID from the page is what makes this safe. The tool refuses when the service gives the key of another device. Copying the ID from `lifeline list` skips that check.
 
 Tell the client what Lifeline is, and that the page shows every visit and lets him switch everything off.
@@ -129,12 +138,14 @@ Lifeline has no open port in the home. The tunnel app reaches it by its name on 
 
 | In Pangolin | Target | What for |
 |---|---|---|
-| A raw TCP resource | `c84625cf-lifeline:8022` | `lifeline run jan status --via tunnel.example.org:<port>`, at once and also when our service is down |
+| A raw TCP resource | `c84625cf-lifeline:8022` | `lifeline run jan status --via tunnel.example.org:<port>`, at once and also when our service is down or under attack |
 | An HTTP resource, with a rule that lets `/alive` through without login | `c84625cf-lifeline:8099` | Fill in `https://<its address>/alive` as **Address to check the tunnel**. Lifeline then tests the whole way every five minutes |
 
-A raw TCP resource needs `allow_raw_resources` in the settings of Pangolin, and has no login of Pangolin in front of it. That is fine here: without an operator key nobody gets past the SSH of Lifeline.
+A raw TCP resource needs `allow_raw_resources` in the settings of Pangolin. It is open to the whole internet: Pangolin has [no login and no access rules](https://docs.pangolin.net/manage/resources/public/raw-resources) for it. Without an operator key nobody gets past the SSH of Lifeline. But only 8 can log in at the same time, so a stranger who keeps 8 connections open keeps you out of this way in. The way through our service does not suffer from that.
 
-Every device needs a TCP port of its own on the tunnel server. When that is too much work, leave it out: the way through our service always works.
+So limit who can reach these ports when you can, like only the fixed address of your office. Pangolin can't do that, but the firewall of the company where the tunnel server runs can. One on the server itself, like `ufw`, often does not stop anything: Docker opens its ports around it. From any other address you then need the way through our service.
+
+Every device needs a TCP port of its own on the tunnel server. When that is too much work, leave it out. You then only have the way through our service.
 
 While you are there, make newt itself safer: `DISABLE_SSH=true` and `DISABLE_CLIENTS=true`, not on the network of the host, and Pangolin 1.28.0 or newer.
 
@@ -171,6 +182,8 @@ With a key in 1Password: `--key` with the file of the **public** key, and `--age
 | Make room on a full disk | `lifeline run jan delete-backups` |
 | All commands | `lifeline run jan help` |
 
+`lifeline open` shows every client on `127.0.0.1`, and a browser shares its cookies between all of those. So use a private window for each client.
+
 Without `--via` the tool waits until the device calls: 12 minutes at most when all is well, 2 or 3 when something is broken. After that it calls every minute for half an hour, so the next commands are quick. Your computer beeps when the device is there. You then have 2 minutes to log in: `ssh` asks for the PIN and a touch of your key once for the service, and once more for the device.
 
 **Core does not come up**, in this order:
@@ -190,7 +203,7 @@ Lifeline does steps 3 and 4 by itself: it restarts Core when that did not respon
 
 What Lifeline can't solve: no power, no internet, a new Wi-Fi password, a broken disk, a disk that is full of something else than backups, or a Supervisor that does not start.
 
-**After a restore of a full backup, or on a new device**, Lifeline makes a new key and so gets a new ID. That is on purpose, a backup could end up on a second device. Do `lifeline remove jan` and `lifeline add` again. The old ID disappears from the list after half a year, or at once with `ssh -F ~/.config/lifeline/ssh_config lifeline-service forget <ID>`.
+**After a restore of a full backup, or on a new device**, Lifeline makes a new key and so gets a new ID. That is on purpose, a backup could end up on a second device. Do `lifeline remove jan` and `lifeline add` again. When the file with the key was damaged there is a new ID too, and the page and the command `log` say so. The old ID disappears from the list after half a year, or at once with `ssh -F ~/.config/lifeline/ssh_config lifeline-service forget <ID>`.
 
 **`TWO BOXES USE THIS ID`** in the list means that somebody copied a disk. Remove Lifeline on the copy and install it again.
 

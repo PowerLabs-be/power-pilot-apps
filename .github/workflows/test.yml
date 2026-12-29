@@ -14,6 +14,7 @@ defaults:
   run:
     shell: bash
 
+# The rule on main waits for these names, see docs/SETUP.md. Change both
 jobs:
   test:
     name: Test
