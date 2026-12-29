@@ -104,7 +104,7 @@ func (a *app) summary() summary {
 	s := summary{
 		ID: a.id, Version: a.Version, Starting: v.at.IsZero(),
 		Problems: []string{},
-		Repair:   a.options.Repair, Phone: a.options.PhoneHome, Access: a.options.RemoteAccess,
+		Repair:   a.options.Repair, Phone: a.options.PhoneHome, Access: a.accessOn(),
 		Sent: call.text, SentAt: call.at, SentFailed: call.err != nil,
 		Log: a.journal.newest(),
 	}

@@ -26,6 +26,8 @@ type view struct {
 	noTunnel string // why there is no tunnel app: "none" or "several"
 	check    string // of the way through the tunnel: off, ok, failed or "never worked"
 	diskFree float64
+	// The client switched access off since we started
+	accessOff bool
 }
 
 func (v view) busy() string {
@@ -99,6 +101,13 @@ func (a *app) refresh(ctx context.Context) (view, string, error) {
 		var core supervisor.Core
 		if core, err = a.Supervisor.Core(ctx); err == nil {
 			v.core = core
+		}
+		// The Supervisor only writes our options in a file when it starts us. Without
+		// a clear answer all stays as it was, or a broken Supervisor locks us out
+		if self, err := a.Supervisor.App(ctx, "self"); err == nil {
+			if on, known := self.Options["remote_access"].(bool); known {
+				v.accessOff = !on
+			}
 		}
 	}
 	if err == nil {

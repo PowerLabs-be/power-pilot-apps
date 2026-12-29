@@ -32,7 +32,7 @@
   "who_text": "Only somebody with one of these keys. Our service has none of them.",
   "who_nobody": "Nobody. Access is switched off in the settings of this app.",
   "switches": "Settings",
-  "switches_text": "You change these on the Configuration tab of this app. What is off here, nobody can switch on from outside.",
+  "switches_text": "You change these on the Configuration tab of this app. Switching access off works after about a minute, any other change after a restart of the app. What is off here, nobody can switch on from outside.",
   "switch_repair": "Repair by itself",
   "switch_phone": "Tell our service how the system is doing",
   "switch_access": "Let technicians connect",

@@ -190,6 +190,7 @@ type status struct {
 	Problems    []string `json:"problems"`
 	Repairing   map[string]string
 	Starting    bool   `json:"starting"`
+	Access      bool   `json:"remote_access"`
 	LastMessage string `json:"last_message"`
 	Failed      bool   `json:"last_message_failed"`
 	Log         []struct{ What, By, Why, Failed, Detail string }
@@ -598,6 +599,43 @@ func TestAccessSwitchedOff(t *testing.T) {
 	contains(t, out, "the client switched access off")
 	out, _ = o.tool("list")
 	contains(t, out, "access is off")
+}
+
+// The client does not have to restart the app to keep operators out.
+func TestSwitchAccessOff(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	o := w.operator(w.key)
+	o.add("jan", w.device)
+	direct := func() error { _, err := o.tool("run", "jan", "status", "--via", w.device.ssh); return err }
+	if err := direct(); err != nil {
+		t.Fatal(err)
+	}
+	w.supervisor.Set("access", "off")
+	w.wait("the switch on the page", func() bool { return !w.status(w.device).Access })
+	if direct() == nil {
+		t.Error("came in through the tunnel")
+	}
+	w.wait("the next call", func() bool { return strings.Contains(w.status(w.device).LastMessage, `"remote_access":false`) })
+	out, err := o.tool("run", "jan", "status")
+	if err == nil {
+		t.Errorf("came in through the service:\n%s", out)
+	}
+	contains(t, out, "the client switched access off")
+
+	// Only a clear answer of the Supervisor changes it
+	w.supervisor.Set("access", "unknown")
+	time.Sleep(3 * minute)
+	if w.status(w.device).Access {
+		t.Error("switched access on by itself")
+	}
+	w.supervisor.Set("access", "on")
+	w.wait("the switch on the page", func() bool { return w.status(w.device).Access })
+	w.supervisor.Set("access", "unknown")
+	time.Sleep(3 * minute)
+	if err := direct(); err != nil {
+		t.Errorf("locked out: %v", err)
+	}
 }
 
 // A service that was taken over sends an operator to another device, or uses a

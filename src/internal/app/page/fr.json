@@ -32,7 +32,7 @@
   "who_text": "Seulement une personne qui possède l'une de ces clés. Notre service n'en a aucune.",
   "who_nobody": "Personne. L'accès est désactivé dans les réglages de cette application.",
   "switches": "Réglages",
-  "switches_text": "Vous les modifiez dans l'onglet Configuration de cette application. Ce qui est désactivé ici, personne ne peut l'activer de l'extérieur.",
+  "switches_text": "Vous les modifiez dans l'onglet Configuration de cette application. Désactiver l'accès prend effet après environ une minute, tout autre changement après un redémarrage de l'application. Ce qui est désactivé ici, personne ne peut l'activer de l'extérieur.",
   "switch_repair": "Réparer automatiquement",
   "switch_phone": "Indiquer à notre service comment va le système",
   "switch_access": "Permettre aux techniciens de se connecter",

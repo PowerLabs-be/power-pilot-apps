@@ -31,6 +31,7 @@ type Handler interface {
 
 // Server has the limits of every connection. Zero is no limit.
 type Server struct {
+	Open  func() bool   // whether somebody may log in now, nil is always
 	Login time.Duration // to log in
 	Idle  time.Duration // without a byte of a command or a forward
 	Total time.Duration
@@ -90,6 +91,9 @@ func (s *Server) Listen(l net.Listener, max int, h Handler) error {
 // this is an operator.
 func (s *Server) Serve(ctx context.Context, conn net.Conn, h Handler, loggedIn func()) {
 	defer conn.Close()
+	if s.Open != nil && !s.Open() {
+		return
+	}
 	conn.SetDeadline(time.Now().Add(s.Login))
 	client, channels, requests, err := ssh.NewServerConn(conn, s.config)
 	if err != nil {

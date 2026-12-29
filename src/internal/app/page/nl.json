@@ -32,7 +32,7 @@
   "who_text": "Alleen iemand met een van deze sleutels. Onze dienst heeft er geen enkele.",
   "who_nobody": "Niemand. Toegang staat uit in de instellingen van deze app.",
   "switches": "Instellingen",
-  "switches_text": "Je verandert ze op het tabblad Configuratie van deze app. Wat hier uit staat, kan niemand van buitenaf aanzetten.",
+  "switches_text": "Je verandert ze op het tabblad Configuratie van deze app. Toegang uitzetten werkt na ongeveer een minuut, elke andere wijziging na een herstart van de app. Wat hier uit staat, kan niemand van buitenaf aanzetten.",
   "switch_repair": "Zelf herstellen",
   "switch_phone": "Aan onze dienst melden hoe het gaat",
   "switch_access": "Technici verbinding laten maken",

@@ -36,11 +36,12 @@ type Supervisor struct {
 	gateway  string // where we say that Core is, when that is not where it listens
 	gone     bool   // the container of Core
 	backups  []m
+	options  m // of Lifeline, as they are now
 }
 
 // New starts with a device where all is well. Core listens on this address.
 func New(coreAddr string) (*Supervisor, error) {
-	s := &Supervisor{state: "running", version: "2026.12.3", boot: true, watchdog: true, tunnel: "started", coreAddr: coreAddr, accesses: 100}
+	s := &Supervisor{state: "running", version: "2026.12.3", boot: true, watchdog: true, tunnel: "started", coreAddr: coreAddr, accesses: 100, options: m{}}
 	s.backups = []m{
 		backup("old", "2026-12-01T03:00:00.000000+00:00", true, ".local"),
 		backup("app", "2026-12-28T03:00:00.000000+00:00", false, ".local"),
@@ -94,6 +95,8 @@ func (s *Supervisor) Set(what, value string) {
 		s.tunnel = value
 	case "gateway":
 		s.gateway = value
+	case "access":
+		s.options = map[string]m{"on": {"remote_access": true}, "off": {"remote_access": false}, "unknown": {}}[value]
 	case "container":
 		s.gone = value == "gone"
 	case "core":
@@ -172,8 +175,8 @@ func (s *Supervisor) get(w http.ResponseWriter, r *http.Request) {
 		tunnel["boot"], tunnel["watchdog"] = "auto", false
 		tunnel["options"] = m{"endpoint": "https://tunnel.example.org", "id": "short", "nested": []m{{"secret": Secret}}}
 		ok(w, tunnel)
-	case "/addons/xyz_lifeline/info":
-		lifeline["boot"], lifeline["watchdog"], lifeline["options"] = "auto", true, m{}
+	case "/addons/self/info", "/addons/xyz_lifeline/info":
+		lifeline["boot"], lifeline["watchdog"], lifeline["options"] = "auto", true, s.options
 		ok(w, lifeline)
 	case "/host/info":
 		ok(w, m{"disk_free": 21.5, "disk_total": 28.0, "operating_system": "Power Pilot OS 19.0", "kernel": "6.12",

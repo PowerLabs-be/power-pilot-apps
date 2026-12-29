@@ -32,7 +32,7 @@
   "who_text": "Nur jemand mit einem dieser Schlüssel. Unser Dienst hat keinen davon.",
   "who_nobody": "Niemand. Der Zugang ist in den Einstellungen dieser App ausgeschaltet.",
   "switches": "Einstellungen",
-  "switches_text": "Sie ändern sie im Reiter Konfiguration dieser App. Was hier aus ist, kann niemand von außen einschalten.",
+  "switches_text": "Sie ändern sie im Reiter Konfiguration dieser App. Den Zugang auszuschalten wirkt nach etwa einer Minute, jede andere Änderung nach einem Neustart der App. Was hier aus ist, kann niemand von außen einschalten.",
   "switch_repair": "Selbst reparieren",
   "switch_phone": "Unserem Dienst melden, wie es dem System geht",
   "switch_access": "Techniker verbinden lassen",

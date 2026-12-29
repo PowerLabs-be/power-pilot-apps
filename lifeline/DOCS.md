@@ -14,7 +14,7 @@ You don't have to do anything. Open the page of this app to see how your system 
 | Tunnel app | Only when Lifeline can't find it by itself |
 | Address to check the tunnel | Lets Lifeline test the whole way through the tunnel |
 
-Restart the app after a change. What is off here, nobody can switch on from outside. When all three switches are off, we can't help you from a distance if the normal connection is broken.
+Restart the app after a change. Only switching off "Let technicians connect" works without that, after about a minute. Who is connected at that moment can go on for an hour at most, and a restart ends that too. What is off here, nobody can switch on from outside. When all three switches are off, we can't help you from a distance if the normal connection is broken.
 
 ## What is sent
 

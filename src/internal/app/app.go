@@ -160,7 +160,7 @@ func prepare(config Config) (*app, error) {
 	a.id = trust.DeviceID(hostKey.PublicKey())
 	a.direct, a.relayed = access.New(hostKey, a.operators), access.New(hostKey, a.operators)
 	for _, server := range []*access.Server{a.direct, a.relayed} {
-		server.Idle, server.Total = 15*a.Minute, 60*a.Minute
+		server.Open, server.Idle, server.Total = a.accessOn, 15*a.Minute, 60*a.Minute
 	}
 	a.direct.Login = 20 * time.Second
 	// The operator waited for minutes and then needs his PIN. The service only lets
@@ -169,6 +169,10 @@ func prepare(config Config) (*app, error) {
 	a.loadState()
 	return a, nil
 }
+
+// accessOn is also false when the client switched access off after our start. After
+// a start with access off there is no port to log in on, so on needs a restart.
+func (a *app) accessOn() bool { return a.options.RemoteAccess && !a.look().accessOff }
 
 func (a *app) stateFile() string { return filepath.Join(a.Data, "state.json") }
 

@@ -168,7 +168,7 @@ func (a *app) message(boot string, counter uint64) message.Message {
 		App: a.Version, Core: v.core.Version, Supervisor: v.info.Supervisor, OS: v.info.OS, Machine: v.info.Machine,
 		SupervisorState: v.info.State, CoreReachable: v.coreUp, CoreSafeMode: a.inSafeMode(),
 		Tunnel: v.tunnel.State, TunnelCheck: v.check, DiskFree: diskStep(v.diskFree),
-		DateSkipped: a.internet.dateSkipped.Load(), RemoteAccess: a.options.RemoteAccess,
+		DateSkipped: a.internet.dateSkipped.Load(), RemoteAccess: a.accessOn(),
 	}
 	if v.noTunnel != "" {
 		m.Tunnel = v.noTunnel
@@ -200,7 +200,7 @@ func diskStep(gb float64) string {
 // relay opens the way for an operator who waits at the service. The service only
 // passes bytes on: the SSH inside is between the operator and this device.
 func (a *app) relay(ctx context.Context, server, ticket string) {
-	if !a.options.RemoteAccess {
+	if !a.accessOn() {
 		return
 	}
 	select {
