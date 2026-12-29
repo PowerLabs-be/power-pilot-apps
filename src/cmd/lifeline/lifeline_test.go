@@ -26,7 +26,7 @@ func testConfig(t *testing.T) *config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.URL = "https://lifeline.example"
+	c.URLs = []string{"https://lifeline.example"}
 	c.known[serviceName] = newKey()
 	return c
 }
@@ -118,21 +118,23 @@ func TestParse(t *testing.T) {
 func TestTable(t *testing.T) {
 	c := testConfig(t)
 	now := time.Now()
-	key, stranger, silent := newKey(), newKey(), newKey()
-	c.known["jan"], c.known["piet"] = key, silent
+	key, stranger, silent, stuck := newKey(), newKey(), newKey(), newKey()
+	c.known["jan"], c.known["piet"], c.known["rita"] = key, silent, stuck
 	device := func(key ssh.PublicKey, m message.Message) message.Device {
 		return message.Device{ID: "XXXX-the-service-lies", Key: message.AuthorizedKey(key), LastSeen: now.Add(-3 * time.Minute).Unix(), NextCall: now.Add(time.Minute).Unix(), Message: m}
 	}
-	good := message.Message{SupervisorState: "running", CoreReachable: true, Tunnel: "started", TunnelCheck: "ok", Core: "2026.12.4\x1b[2J"}
-	bad := good
+	good := message.Message{SupervisorState: "running", CoreReachable: true, RemoteAccess: true, Tunnel: "started", TunnelCheck: "ok", Core: "2026.12.4\x1b[2J"}
+	bad, frozen := good, good
 	bad.CoreReachable, bad.DateSkipped = false, true
-	out := table(c, []message.Device{device(key, good), device(stranger, bad)}, now)
+	frozen.SupervisorState, frozen.CoreSafeMode, frozen.RemoteAccess = "unknown", true, false
+	out := table(c, []message.Device{device(key, good), device(stranger, bad), device(stuck, frozen)}, now)
 	lines := strings.Split(out, "\n")
 	for i, want := range [][]string{
 		{"CLIENT", "WARNINGS"},
 		{"(new)", trust.DeviceID(stranger), "CORE DOWN", "wrong clock"},
 		{"jan", trust.DeviceID(key), "ok", "3m ago"},
 		{"piet", trust.DeviceID(silent), "never called"},
+		{"rita", trust.DeviceID(stuck), "SUPERVISOR DOWN", "Core in safe mode", "access is off"},
 	} {
 		for _, part := range want {
 			if !strings.Contains(lines[i], part) {

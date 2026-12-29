@@ -102,6 +102,55 @@ func TestCertificates(t *testing.T) {
 	}
 }
 
+// Core can ask everybody for a certificate that we don't have, and then refuses
+// us. That is an answer too.
+func TestAnswerOfCore(t *testing.T) {
+	picky := func(version uint16) *httptest.Server {
+		s := httptest.NewUnstartedServer(http.NotFoundHandler())
+		s.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: version, MaxVersion: version}
+		s.Config.ErrorLog = quiet
+		s.StartTLS()
+		return s
+	}
+	hanging, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hanging.Close()
+	go func() {
+		for {
+			conn, err := hanging.Accept()
+			if err != nil {
+				return
+			}
+			time.AfterFunc(50*time.Millisecond, func() { conn.Close() })
+		}
+	}()
+	plain, tls12, tls13 := httptest.NewServer(http.NotFoundHandler()), picky(tls.VersionTLS12), picky(tls.VersionTLS13)
+	defer plain.Close()
+	defer tls12.Close()
+	defer tls13.Close()
+	for name, test := range map[string]struct {
+		address net.Addr
+		ssl, up bool
+	}{
+		"an error page":            {plain.Listener.Addr(), false, true},
+		"wants a certificate":      {tls13.Listener.Addr(), true, true},
+		"the same, with TLS 1.2":   {tls12.Listener.Addr(), true, true},
+		"listens but says nothing": {hanging.Addr(), false, false},
+		"the same, with TLS":       {hanging.Addr(), true, false},
+	} {
+		conn, err := net.Dial("tcp", test.address.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if up := answers(conn, test.ssl); up != test.up {
+			t.Errorf("%s: %t", name, up)
+		}
+		conn.Close()
+	}
+}
+
 // A chain where only one certificate in the middle is out of date
 func TestExpiredIntermediate(t *testing.T) {
 	root := newAuthority(t)

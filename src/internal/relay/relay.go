@@ -131,11 +131,12 @@ func open(config Config) (*service, error) {
 		return nil, err
 	}
 	s := &service{
-		Config:     config,
-		devices:    openDevices(filepath.Join(config.Data, "devices.json")),
-		access:     access.New(hostKey, operators),
-		polls:      limiter{perAddress: 120, total: 3000, window: time.Minute},
-		newDevices: limiter{perAddress: 10, total: 100, window: time.Hour},
+		Config:  config,
+		devices: openDevices(filepath.Join(config.Data, "devices.json")),
+		access:  access.New(hostKey, operators),
+		polls:   limiter{perAddress: 120, total: 3000, window: time.Minute},
+		// After the list is lost, all devices have to come back in one round of calls
+		newDevices: limiter{perAddress: 10, total: maxDevices, window: time.Hour},
 		sockets:    slots{perAddress: 10, total: 100},
 		waiters:    map[string][]*waiter{},
 		tickets:    map[string]ticket{},
@@ -149,7 +150,7 @@ func open(config Config) (*service, error) {
 
 func (s *service) handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /v1/poll", s.poll)
 	mux.HandleFunc("GET /v1/device", func(w http.ResponseWriter, r *http.Request) { s.device(ctx, w, r) })
 	mux.HandleFunc("GET /v1/operator", func(w http.ResponseWriter, r *http.Request) { s.operator(ctx, w, r) })
@@ -342,16 +343,19 @@ func (d *desk) Forward(ctx context.Context, operator, host string, port uint32) 
 	if err != nil || port != 22 {
 		return nil, errors.New("only port 22 of a device ID")
 	}
-	next, known := d.devices.nextCall(id)
-	if !known {
+	known, found := d.devices.get(id)
+	if !found {
 		return nil, errors.New("the service never heard of this device")
+	}
+	if !known.Message.RemoteAccess {
+		return nil, errors.New("the client switched access off. Ask to switch it on in the settings of Lifeline")
 	}
 	w := &waiter{device: id, conn: make(chan net.Conn, 1)}
 	if !d.enter(w) {
 		return nil, errors.New("enough operators are waiting for this device already")
 	}
 	log.Printf("%s waits for %s", operator, id)
-	d.tell(ctx, message.Waiting{NextCall: int(time.Until(next).Seconds())})
+	d.tell(ctx, message.Waiting{NextCall: int(time.Until(known.NextCall).Seconds())})
 
 	select {
 	case conn := <-w.conn:
@@ -361,7 +365,7 @@ func (d *desk) Forward(ctx context.Context, operator, host string, port uint32) 
 	case <-ctx.Done():
 		err = ctx.Err()
 	case <-time.After(waitMax):
-		err = errors.New("the device did not call within 30 minutes")
+		err = errors.New("the device did not connect within 30 minutes")
 	}
 	if !d.leave(w) {
 		// It came at the last moment

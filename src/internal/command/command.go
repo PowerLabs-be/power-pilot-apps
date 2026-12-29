@@ -15,9 +15,9 @@ type Command struct {
 }
 
 type kind struct {
-	name       string
-	help       string
-	interrupts string // what the people in the house notice, if anything
+	name    string
+	help    string
+	warning string // what the people in the house notice or lose, if anything
 }
 
 var kinds = []kind{
@@ -31,15 +31,16 @@ var kinds = []kind{
 	{"core-version", "install this version of Core: core-version 2026.12.4", "The home does not respond while another version of Core is installed. There is no backup first: that needs a running Core. An older version may not understand the data of a newer one."},
 	{"hold-core", "keep Core off and restart the device: the way out when the Supervisor keeps waiting for a hanging Core", "The whole device restarts, and the home does not respond until you use release-core."},
 	{"release-core", "start Core again after hold-core", ""},
+	{"delete-backups", "delete the backups on the device, but not the newest one with Core in it: the way out when its disk is full", "All backups on the device are gone after this, but for the newest one with Core in it. Copies elsewhere stay."},
 	{"reboot", "restart the whole device", "The whole device restarts. The home does not respond for some minutes."},
 }
 
 var coreVersion = regexp.MustCompile(`^20\d\d\.([1-9]|1[0-2])\.\d{1,2}(\.\d{1,2}|b\d{1,2})?$`)
 
-// NeedsYes is the error for a command that interrupts the home without --yes.
-type NeedsYes struct{ Interrupts string }
+// NeedsYes is the error for a command with a warning but without --yes.
+type NeedsYes struct{ Warning string }
 
-func (e NeedsYes) Error() string { return e.Interrupts + " Add --yes to do it." }
+func (e NeedsYes) Error() string { return e.Warning + " Add --yes to do it." }
 
 // Parse accepts a command of the list and nothing else.
 func Parse(line string) (Command, error) {
@@ -64,8 +65,8 @@ func Parse(line string) (Command, error) {
 		} else if len(words) > 1 {
 			return c, fmt.Errorf("%s takes nothing after it", k.name)
 		}
-		if k.interrupts != "" && !yes {
-			return c, NeedsYes{k.interrupts}
+		if k.warning != "" && !yes {
+			return c, NeedsYes{k.warning}
 		}
 		return c, nil
 	}
@@ -77,11 +78,11 @@ func Help() string {
 	var b strings.Builder
 	for _, k := range kinds {
 		star := " "
-		if k.interrupts != "" {
+		if k.warning != "" {
 			star = "*"
 		}
 		fmt.Fprintf(&b, "%s %-15s %s\n", star, k.name, k.help)
 	}
-	b.WriteString("\n* interrupts the home and needs --yes\n")
+	b.WriteString("\n* interrupts the home or deletes something, and needs --yes\n")
 	return b.String()
 }

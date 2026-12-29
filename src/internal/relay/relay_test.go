@@ -1,8 +1,10 @@
 package relay
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -82,6 +84,59 @@ func TestDevices(t *testing.T) {
 	m := message.Message{Key: message.AuthorizedKey(other), Boot: "a", Counter: 1}
 	if _, err := d.heard(m, other, now, func() bool { return false }); !errors.Is(err, errFull) {
 		t.Errorf("no limit on new devices: %v", err)
+	}
+}
+
+// All devices come back by themselves after the list is lost.
+func TestLostList(t *testing.T) {
+	trust := t.TempDir()
+	os.WriteFile(filepath.Join(trust, "operators"), []byte(message.AuthorizedKey(publicKey())+" test\n"), 0o600)
+	s, err := open(Config{Data: t.TempDir(), Trust: trust})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const clients = 300
+	for i := range clients {
+		_, key, _ := ed25519.GenerateKey(nil)
+		body, _, err := message.Sign(message.Message{Boot: "a", Counter: 1}, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/v1/poll", bytes.NewReader(body))
+		r.RemoteAddr = fmt.Sprintf("198.51.%d.%d:5", 100+i/250, i%250)
+		w := httptest.NewRecorder()
+		s.poll(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("device %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+}
+
+func TestFullList(t *testing.T) {
+	d := openDevices(filepath.Join(t.TempDir(), "devices.json"))
+	start := time.Now()
+	now := start
+	hear := func(key ssh.PublicKey, counter uint64) string {
+		id, err := d.heard(message.Message{Key: message.AuthorizedKey(key), Boot: "a", Counter: counter}, key, now, yes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	real := publicKey()
+	id := hear(real, 1)
+	for i := range maxDevices + 10 {
+		now = now.Add(time.Second)
+		hear(publicKey(), 1)
+		if i%100 == 0 {
+			hear(real, uint64(i+2))
+		}
+	}
+	if len(d.all) != maxDevices {
+		t.Errorf("%d devices", len(d.all))
+	}
+	if known, _ := d.get(id); !known.FirstSeen.Equal(start) {
+		t.Error("made up devices pushed out a real one")
 	}
 }
 

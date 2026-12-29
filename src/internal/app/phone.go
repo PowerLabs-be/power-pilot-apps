@@ -39,7 +39,9 @@ func (a *app) lastCall() call {
 	return a.call
 }
 
-func (a *app) calledLately() bool { return time.Since(a.lastCall().worked) < 15*a.Minute }
+// calledLately looks back less far than the previous check of the tunnel. When the
+// internet goes down, a call from before that may not count for more than one check.
+func (a *app) calledLately() bool { return time.Since(a.lastCall().worked) < 4*a.Minute }
 
 // phoneHome tells the service how the device is doing and asks if an operator
 // waits. It never gives up.
@@ -163,9 +165,9 @@ func (a *app) message(boot string, counter uint64) message.Message {
 	m := message.Message{
 		Boot: boot, Counter: counter,
 		App: a.Version, Core: v.core.Version, Supervisor: v.info.Supervisor, OS: v.info.OS, Machine: v.info.Machine,
-		SupervisorState: v.info.State, CoreReachable: v.coreUp,
+		SupervisorState: v.info.State, CoreReachable: v.coreUp, CoreSafeMode: a.inSafeMode(),
 		Tunnel: v.tunnel.State, TunnelCheck: v.check, DiskFree: diskStep(v.diskFree),
-		DateSkipped: a.internet.dateSkipped.Load(),
+		DateSkipped: a.internet.dateSkipped.Load(), RemoteAccess: a.options.RemoteAccess,
 	}
 	if v.noTunnel != "" {
 		m.Tunnel = v.noTunnel
@@ -220,6 +222,6 @@ func (a *app) relay(ctx context.Context, server, ticket string) {
 			log.Printf("connecting to an operator: %v", err)
 			return
 		}
-		a.access.Serve(ctx, websocket.NetConn(ctx, ws, websocket.MessageBinary), a)
+		a.relayed.Serve(ctx, websocket.NetConn(ctx, ws, websocket.MessageBinary), a)
 	}()
 }

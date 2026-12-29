@@ -27,13 +27,10 @@ func Write(path string, data []byte) error {
 	return os.Rename(path+".new", path)
 }
 
-// Key reads the private key in a file. Without a usable one it makes a new key:
-// a device that is reachable under a new ID beats one that doesn't start.
+// Key reads the private key in a file. Without a usable one it makes a new key.
+// With an error there is a key too, but the next start gets another one.
 func Key(path string) (ed25519.PrivateKey, error) {
 	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
 	if err == nil {
 		if key, err := ssh.ParseRawPrivateKey(data); err == nil {
 			if key, ok := key.(*ed25519.PrivateKey); ok {
@@ -42,13 +39,13 @@ func Key(path string) (ed25519.PrivateKey, error) {
 		}
 		log.Printf("%s is damaged, making a new key", path)
 	}
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
+	_, key, _ := ed25519.GenerateKey(rand.Reader) // never fails
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return key, err
 	}
 	block, err := ssh.MarshalPrivateKey(key, "")
 	if err != nil {
-		return nil, err
+		return key, err
 	}
 	return key, Write(path, pem.EncodeToMemory(block))
 }

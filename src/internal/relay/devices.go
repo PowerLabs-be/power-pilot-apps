@@ -43,7 +43,7 @@ type boot struct {
 
 var (
 	errReplay = errors.New("this message was here before")
-	errFull   = errors.New("no room for new devices")
+	errFull   = errors.New("too many new devices")
 )
 
 // devices is the list, with a file to keep it in.
@@ -93,8 +93,11 @@ func (d *devices) heard(m message.Message, key ssh.PublicKey, now time.Time, may
 	defer d.mu.Unlock()
 	known := d.all[id]
 	if known == nil {
-		if len(d.all) >= maxDevices || !mayAdd() {
+		if !mayAdd() {
 			return "", errFull
+		}
+		if len(d.all) >= maxDevices {
+			d.forgetOldest()
 		}
 		known = &device{Key: m.Key, FirstSeen: now}
 	}
@@ -129,15 +132,14 @@ func (d *devices) expect(id string, at time.Time) {
 	}
 }
 
-// nextCall returns when a device should call, and whether we know it.
-func (d *devices) nextCall(id string) (time.Time, bool) {
+func (d *devices) get(id string) (device, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	known := d.all[id]
 	if known == nil {
-		return time.Time{}, false
+		return device{}, false
 	}
-	return known.NextCall, true
+	return *known, true
 }
 
 func (d *devices) forget(id string) bool {
@@ -149,6 +151,18 @@ func (d *devices) forget(id string) bool {
 	delete(d.all, id)
 	d.changed = true
 	return true
+}
+
+// forgetOldest makes room by dropping the device that is silent for the longest
+// time. So a flood of made up devices pushes itself out, and not the real ones.
+func (d *devices) forgetOldest() {
+	oldest := ""
+	for id, known := range d.all {
+		if oldest == "" || known.LastSeen.Before(d.all[oldest].LastSeen) {
+			oldest = id
+		}
+	}
+	delete(d.all, oldest)
 }
 
 func (d *devices) forgetSilent(now time.Time) {

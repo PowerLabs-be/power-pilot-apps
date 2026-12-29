@@ -25,7 +25,7 @@
   {{range .Problems}}
   <p>
     {{index $.T (print "problem_" .)}}
-    {{if or (eq . "core") (eq . "tunnel")}}{{if $.Repair}}{{$.T.repairs}}{{else}}{{$.T.repairs_not}}{{end}}{{end}}
+    {{with index $.Repairing .}}{{index $.T .}}{{end}}
   </p>
   {{end}}
 </section>

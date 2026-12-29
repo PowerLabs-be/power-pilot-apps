@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -106,7 +105,7 @@ func (w *world) startService() {
 	w.run(func(ctx context.Context) error {
 		return relay.Run(ctx, relay.Config{Data: data, Trust: w.trust, Listen: strings.TrimPrefix(w.service, "http://")})
 	})
-	w.wait("the service", func() bool { return get(w.service+"/healthz") == "ok\n" })
+	w.wait("the service", func() bool { return get(w.service+"/health") == "ok\n" })
 	raw, err := os.ReadFile(filepath.Join(data, "host_key"))
 	if err != nil {
 		w.t.Fatal(err)
@@ -189,9 +188,10 @@ func (w *world) wait(what string, done func() bool) {
 type status struct {
 	ID          string   `json:"id"`
 	Problems    []string `json:"problems"`
-	Starting    bool     `json:"starting"`
-	LastMessage string   `json:"last_message"`
-	Failed      bool     `json:"last_message_failed"`
+	Repairing   map[string]string
+	Starting    bool   `json:"starting"`
+	LastMessage string `json:"last_message"`
+	Failed      bool   `json:"last_message_failed"`
 	Log         []struct{ What, By, Why, Failed, Detail string }
 }
 
@@ -316,7 +316,8 @@ func TestThroughTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, out)
 	}
-	contains(t, out, "no_current_backup", "192.0.2.10", "a line of /core/logs", "a line of /addons/abc_newt/logs", "boot auto, watchdog false", "newt --secret ***", "token: ***")
+	contains(t, out, "no_current_backup", "127.0.0.1/8", "3, together 4.5 GB", "a line of /supervisor/logs", "a line of /core/logs", "a line of /addons/abc_newt/logs", "boot auto, watchdog false", "newt --secret ***", "token: ***")
+	out = strings.Replace(out, "\a", "", 1) // our own bell, when the device connected
 	if strings.Contains(out, fake.Secret) || strings.Contains(out, "from-secrets-yaml") && !strings.Contains(out, "/core/logs") || strings.ContainsAny(out, "\x1b\x07") {
 		t.Errorf("shows a secret or controls the screen:\n%s", out)
 	}
@@ -362,11 +363,16 @@ func TestCommands(t *testing.T) {
 		{"release-core", "/core/start"},
 		{"hold-core", "/host/reboot {}"},
 		{"reboot", "/host/reboot {}"},
+		{"delete-backups", `/backups/old {"location":[".local"]}`},
 	} {
 		out, err := run(test.line)
 		if err != nil || last() != test.call {
 			t.Errorf("%s: %v, called %s\n%s", test.line, err, last(), out)
 		}
+	}
+	w.supervisor.Set("container", "gone")
+	if out, err := run("restart-core"); err != nil || last() != "/core/start" {
+		t.Errorf("without a container: %v, called %s\n%s", err, last(), out)
 	}
 	if calls := w.supervisor.Calls(); !slices.Contains(calls, `/core/options {"boot":false}`) || !slices.Contains(calls, `/core/options {"boot":true}`) {
 		t.Errorf("hold and release: %q", calls)
@@ -379,6 +385,18 @@ func TestCommands(t *testing.T) {
 		t.Error("installed a version that does not exist")
 	}
 	contains(t, out, "Downloading Home Assistant version 2026.11.1 failed")
+	out, err = run("core-version", "2026.12.1")
+	if err == nil {
+		t.Error("says that a version runs that did not start")
+	}
+	contains(t, out, "2026.12.1 did not start, so the Supervisor put 2026.12.4 back")
+	// The newest with Core in it, "new", stays, and the copies on the NAS too
+	if calls := w.supervisor.Calls(); !slices.Contains(calls, `/backups/app {"location":[".local"]}`) {
+		t.Errorf("did not delete the backup of an app: %q", calls)
+	}
+	if out, err := run("delete-backups"); err == nil || !strings.Contains(out, "no older backup") {
+		t.Errorf("deleted again: %v\n%s", err, out)
+	}
 
 	// Saying no, and going around the tool
 	before := len(w.supervisor.Calls())
@@ -413,6 +431,44 @@ func TestCommands(t *testing.T) {
 	entries := w.status(w.device).Log
 	if entries[0].What != "restart-core" || entries[0].By != "kristof" || entries[0].Failed == "" {
 		t.Errorf("the log of the client: %+v", entries[0])
+	}
+}
+
+func TestFallbackAddress(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	target, _ := url.Parse(w.service)
+	first := httptest.NewServer(httputil.NewSingleHostReverseProxy(target))
+	defer first.Close()
+	o := &operator{w, t.TempDir()}
+	if out, err := o.tool("setup", first.URL, w.service, w.serviceKey, "--key", w.key, "--agent", "none"); err != nil {
+		t.Fatal(err, out)
+	}
+	first.CloseClientConnections()
+	first.Close()
+	out, err := o.tool("list")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	contains(t, out, "Trying "+w.service, "CLIENT")
+}
+
+// With a new version the program has another name, or is in another place.
+func TestMovedProgram(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	o := &operator{w, t.TempDir()}
+	program, _ := os.ReadFile(tool)
+	old := filepath.Join(t.TempDir(), "lifeline-1.0.0")
+	if err := os.WriteFile(old, program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := o.command(nil, old, "setup", w.service, w.serviceKey, "--key", w.key, "--agent", "none"); err != nil {
+		t.Fatal(err, out)
+	}
+	os.Remove(old)
+	if out, err := o.tool("list"); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 
@@ -528,24 +584,13 @@ func TestAccessSwitchedOff(t *testing.T) {
 		conn.Close()
 		t.Error("the direct way is open")
 	}
-	cmd := exec.Command(tool, "run", "jan", "status")
-	cmd.Env = append(os.Environ(), "LIFELINE_CONFIG="+o.config)
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	cmd.WaitDelay = time.Second
-	cmd.Start()
-	counter := regexp.MustCompile(`"counter":(\d+)`)
-	number := func() string { return counter.FindString(w.status(w.device).LastMessage) }
-	// Two calls later it still did not come
-	for range 2 {
-		before := number()
-		w.wait("a call", func() bool { return number() != before })
+	out, err := o.tool("run", "jan", "status")
+	if err == nil {
+		t.Errorf("came in:\n%s", out)
 	}
-	cmd.Process.Signal(os.Interrupt)
-	cmd.Wait()
-	if strings.Contains(out.String(), w.device.id) || strings.Contains(out.String(), "Connected") {
-		t.Errorf("came in:\n%s", out.String())
-	}
+	contains(t, out, "the client switched access off")
+	out, _ = o.tool("list")
+	contains(t, out, "access is off")
 }
 
 // A service that was taken over sends an operator to another device, or uses a
@@ -562,7 +607,7 @@ func TestServiceThatLies(t *testing.T) {
 	file := filepath.Join(o.config, "ssh_config")
 	settings, _ := os.ReadFile(file)
 	w.write(file, strings.Replace(string(settings), "HostName "+w.device.id, "HostName "+other.id, 1))
-	out, err := o.tool("run", "jan", "status")
+	out, err := o.ssh("jan", "status") // our tool would write the file again
 	if err == nil {
 		t.Errorf("talked to the wrong device:\n%s", out)
 	}
@@ -673,6 +718,62 @@ func TestRepairsByItself(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(again.data, "identity")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("identity: %v, %v", info, err)
+	}
+}
+
+func TestSafeMode(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	o := w.operator(w.key)
+	o.add("jan", w.device)
+	isSafe := func() bool { return slices.Contains(w.status(w.device).Problems, "safe") }
+	if out, err := o.command(strings.NewReader("y\n"), tool, "run", "jan", "safe-mode", "--via", w.device.ssh); err != nil || !isSafe() {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	w.wait("a message about it", func() bool { return strings.Contains(w.status(w.device).LastMessage, `"core_safe_mode":true`) })
+	time.Sleep(10 * minute)
+	if !isSafe() {
+		t.Error("forgot that Core is in safe mode")
+	}
+	// Restarts faster than we look
+	w.supervisor.Set("core", "down")
+	time.Sleep(minute / 5)
+	w.supervisor.Set("core", "up")
+	w.wait("the end of safe mode", func() bool { return !isSafe() })
+}
+
+// Core only listens on one address in the home.
+func TestCoreOnOneAddress(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	w.supervisor.Set("gateway", "::1")
+	o := w.operator(w.key)
+	o.add("jan", w.device)
+	time.Sleep(40 * minute)
+	if calls := w.supervisor.Calls(); len(calls) != 1 || slices.Contains(w.status(w.device).Problems, "core") {
+		t.Errorf("did not see that Core works: %q", calls)
+	}
+	args := []string{"-F", filepath.Join(o.config, "ssh_config"), "-W", "core:80", "-o", "ProxyCommand=none", "-o", "HostName=127.0.0.1", "-p", w.device.ssh[strings.LastIndex(w.device.ssh, ":")+1:], "jan"}
+	out, _ := o.command(strings.NewReader("GET / HTTP/1.0\r\n\r\n"), "ssh", args...)
+	contains(t, out, "this is Core")
+}
+
+// Core runs, and only the Supervisor can reach it.
+func TestCoreOutOfSight(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, nil)
+	w.wait("the first look", func() bool { return !w.status(w.device).Starting })
+	if got := w.status(w.device).Repairing["core"]; got != "repairs" {
+		t.Errorf("before: %s", got)
+	}
+	w.supervisor.Set("core", "hidden")
+	w.wait("a restart of Core", func() bool { return slices.Contains(w.supervisor.Calls(), "/core/restart {}") })
+	time.Sleep(40 * minute)
+	if calls := w.supervisor.Calls(); len(calls) != 2 {
+		t.Errorf("went on repairing: %q", calls)
+	}
+	if got := w.status(w.device).Repairing["core"]; got != "repairs_stopped" {
+		t.Errorf("after: %s", got)
 	}
 }
 

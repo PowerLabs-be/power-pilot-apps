@@ -37,11 +37,13 @@ type Message struct {
 
 	SupervisorState string  `json:"supervisor_state"`
 	CoreReachable   bool    `json:"core_reachable"`
+	CoreSafeMode    bool    `json:"core_safe_mode"`
 	Tunnel          string  `json:"tunnel"`
 	TunnelCheck     string  `json:"tunnel_check"`
 	DiskFree        string  `json:"disk_free"`
 	Repair          *Repair `json:"last_repair,omitempty"`
 	DateSkipped     bool    `json:"certificate_date_skipped"`
+	RemoteAccess    bool    `json:"remote_access"`
 }
 
 type Repair struct {
@@ -54,8 +56,10 @@ func (m Message) TunnelDown() bool {
 	return m.TunnelCheck == "failed" || slices.Contains([]string{"error", "stopped", "stopping", "unknown"}, m.Tunnel)
 }
 
+func (m Message) SupervisorDown() bool { return m.SupervisorState == "unknown" }
+
 // Trouble makes a device call more often.
-func (m Message) Trouble() bool { return !m.CoreReachable || m.TunnelDown() }
+func (m Message) Trouble() bool { return !m.CoreReachable || m.SupervisorDown() || m.TunnelDown() }
 
 // Answer of the service. A device takes from it when to call again and whether
 // an operator waits, nothing else.

@@ -84,18 +84,19 @@ func language(accept string) string {
 // summary is what the page and status.json show. Everything on the device can
 // read it, so there may be no secret in it.
 type summary struct {
-	ID         string    `json:"id"`
-	Version    string    `json:"version"`
-	Starting   bool      `json:"starting"`
-	Problems   []string  `json:"problems"` // the names after problem_ in the texts
-	Repair     bool      `json:"repair"`
-	Phone      bool      `json:"phone_home"`
-	Access     bool      `json:"remote_access"`
-	Operators  []string  `json:"operators"`
-	Sent       string    `json:"last_message"`
-	SentAt     time.Time `json:"last_message_at,omitzero"`
-	SentFailed bool      `json:"last_message_failed"`
-	Log        []entry   `json:"log"`
+	ID         string            `json:"id"`
+	Version    string            `json:"version"`
+	Starting   bool              `json:"starting"`
+	Problems   []string          `json:"problems"`  // the names after problem_ in the texts
+	Repairing  map[string]string `json:"repairing"` // by problem, the text that says whether we repair it
+	Repair     bool              `json:"repair"`
+	Phone      bool              `json:"phone_home"`
+	Access     bool              `json:"remote_access"`
+	Operators  []string          `json:"operators"`
+	Sent       string            `json:"last_message"`
+	SentAt     time.Time         `json:"last_message_at,omitzero"`
+	SentFailed bool              `json:"last_message_failed"`
+	Log        []entry           `json:"log"`
 }
 
 func (a *app) summary() summary {
@@ -121,10 +122,29 @@ func (a *app) summary() summary {
 	problem(v.info.State == "", "supervisor")
 	problem(!v.coreUp && !v.held(), "core")
 	problem(!v.coreUp && v.held(), "hold")
+	problem(a.inSafeMode(), "safe")
 	down := a.message("", 0).TunnelDown()
 	problem(down && v.tunnel.State != "stopped", "tunnel")
 	problem(down && v.tunnel.State == "stopped", "stopped")
 	problem(call.err != nil, "service")
+
+	a.mu.Lock()
+	done := a.state.Repairs
+	a.mu.Unlock()
+	repairing := func(possible bool) string {
+		switch {
+		case !a.options.Repair:
+			return "repairs_not"
+		case !possible:
+			return "repairs_stopped"
+		}
+		return "repairs"
+	}
+	s.Repairing = map[string]string{
+		// Safe mode is the last step, and takes a while
+		"core":   repairing(v.core.Boot && v.core.Watchdog && (done.CoreStep < coreGivenUp || len(v.jobs) > 0)),
+		"tunnel": repairing(len(done.TunnelRestarts) < tunnelPerDay),
+	}
 	return s
 }
 

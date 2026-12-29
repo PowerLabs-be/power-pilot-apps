@@ -44,10 +44,16 @@ func (a *app) diagnose(ctx context.Context, out io.Writer) {
 	section("Problems the Supervisor sees", err, facts(resolution, "unhealthy", "unsupported", "issues"))
 	network, err := a.Supervisor.Facts(ctx, "/network/info")
 	section("Network", err, facts(network, "host_internet", "supervisor_internet")+interfaces(network))
+	backups, err := a.Supervisor.Backups(ctx)
+	section("Backups on the device", err, describeBackups(backups))
 	section("Apps", appsErr, a.describeApps(ctx, apps))
 	for _, name := range []string{"/core", "/supervisor", "/host"} {
-		text, err := a.Supervisor.Log(ctx, name, diagnoseLines)
-		section("Log of "+name, err, text)
+		lines := diagnoseLines
+		if name == "/supervisor" {
+			lines = 2000 // lastLines leaves most of them out
+		}
+		text, err := a.Supervisor.Log(ctx, name, lines)
+		section("Log of "+name, err, lastLines(text))
 	}
 	for _, app := range tunnelApps(apps, a.options.TunnelApp) {
 		text, err := a.Supervisor.Log(ctx, "/addons/"+app.Slug, diagnoseLines)
@@ -56,6 +62,15 @@ func (a *app) diagnose(ctx context.Context, out io.Writer) {
 		}
 		section("Log of "+app.Name, err, secretWords.ReplaceAllString(text, "${1}"+hidden))
 	}
+}
+
+// lastLines leaves out that an app called the Supervisor. We do that ourselves
+// every minute, and soon the log would show nothing else.
+func lastLines(log string) string {
+	lines := slices.DeleteFunc(strings.Split(strings.TrimSpace(log), "\n"), func(line string) bool {
+		return strings.Contains(line, "[supervisor.api.middleware.security]") && strings.Contains(line, " access from ")
+	})
+	return strings.Join(lines[max(0, len(lines)-diagnoseLines):], "\n")
 }
 
 // tunnelSecrets returns the options of the tunnel app that could be a secret.
@@ -116,6 +131,14 @@ func (a *app) describeApps(ctx context.Context, apps []supervisor.App) string {
 		fmt.Fprintf(&b, "%-10s %s (%s) %s, %s\n", app.State, app.Name, app.Slug, app.Version, more)
 	}
 	return b.String()
+}
+
+func describeBackups(backups []supervisor.Backup) string {
+	var total float64
+	for _, backup := range backups {
+		total += backup.Size()
+	}
+	return fmt.Sprintf("%d, together %.1f GB", len(backups), total)
 }
 
 // facts prints some fields of an answer of the Supervisor.

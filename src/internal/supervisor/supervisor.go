@@ -6,18 +6,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
 
 const (
 	shortCall = 30 * time.Second
-	// A start of Core answers when Core runs. That is 25 minutes with a Core that
-	// hangs, and longer while it changes its database.
+	// A start of Core answers when Core runs. With a Core that hangs that can take
+	// 25 minutes, and longer while it changes its database.
 	longCall = 2 * time.Hour
 	maxBody  = 1 << 20
 )
@@ -50,7 +53,7 @@ func (r *Refusal) Error() string {
 	switch {
 	case r.Key == "system_not_ready_error" || strings.HasPrefix(r.Message, "System is not ready"):
 		return "the Supervisor is still starting, or busy with a backup or restore, and refuses this until it is done. " +
-			"With a Core that hangs that can take 25 minutes. hold-core is the way out"
+			"With a Core that hangs that takes 20 to 50 minutes. hold-core is the way out"
 	case strings.Contains(r.Message, "Another job is running"):
 		return "the Supervisor is still busy with an earlier start, stop or update. status shows with what"
 	case strings.Contains(r.Message, "database migration"):
@@ -176,6 +179,16 @@ type Job struct {
 	Done     *bool   `json:"done"` // null before it starts
 }
 
+// StartsCore is true for a job that does nothing but start Core. An update or a
+// restore does that too, but has a job of its own around it.
+func (j Job) StartsCore() bool {
+	switch j.Name {
+	case "home_assistant_core_start", "home_assistant_core_restart", "home_assistant_core_rebuild", "home_assistant_core_restart_after_problem":
+		return true
+	}
+	return false
+}
+
 // Running returns the jobs that are not done.
 func (c *Client) Running(ctx context.Context) ([]Job, error) {
 	list, err := get[struct {
@@ -196,6 +209,62 @@ func (c *Client) DiskFree(ctx context.Context) (float64, error) {
 		DiskFree float64 `json:"disk_free"`
 	}](ctx, c, "/host/info")
 	return host.DiskFree, err
+}
+
+// Addresses returns the IPv4 addresses the device has in the home.
+func (c *Client) Addresses(ctx context.Context) ([]netip.Addr, error) {
+	network, err := get[struct {
+		Interfaces []struct {
+			IPv4 struct {
+				Address []netip.Prefix `json:"address"`
+			} `json:"ipv4"`
+		} `json:"interfaces"`
+	}](ctx, c, "/network/info")
+	var addresses []netip.Addr
+	for _, i := range network.Interfaces {
+		for _, address := range i.IPv4.Address {
+			addresses = append(addresses, address.Addr())
+		}
+	}
+	return addresses, err
+}
+
+type Backup struct {
+	Slug    string `json:"slug"`
+	Date    string `json:"date"` // ISO 8601 in UTC
+	Content struct {
+		Core bool `json:"homeassistant"`
+	} `json:"content"`
+	Locations map[string]struct {
+		Size int64 `json:"size_bytes"`
+	} `json:"location_attributes"`
+}
+
+// onDevice is the location of a backup on the disk of the device itself.
+const onDevice = ".local"
+
+// Backups returns the ones on the disk of the device, the newest first.
+func (c *Client) Backups(ctx context.Context) ([]Backup, error) {
+	list, err := get[struct {
+		Backups []Backup `json:"backups"`
+	}](ctx, c, "/backups")
+	backups := slices.DeleteFunc(list.Backups, func(b Backup) bool {
+		_, here := b.Locations[onDevice]
+		return !here
+	})
+	slices.SortFunc(backups, func(a, b Backup) int { return strings.Compare(b.Date, a.Date) })
+	return backups, err
+}
+
+// Size is what the backup takes on the disk of the device, in GB.
+func (b Backup) Size() float64 { return float64(b.Locations[onDevice].Size) / 1e9 }
+
+// DeleteBackup leaves a copy on another disk alone.
+func (c *Client) DeleteBackup(ctx context.Context, b Backup) error {
+	ctx, cancel := context.WithTimeout(ctx, shortCall)
+	defer cancel()
+	_, err := c.do(ctx, http.MethodDelete, "/backups/"+b.Slug, map[string]any{"location": []string{onDevice}})
+	return err
 }
 
 // Facts returns everything the Supervisor knows about something, for a person to
@@ -225,7 +294,12 @@ func (c *Client) RestartApp(ctx context.Context, slug string) error {
 }
 
 func (c *Client) RestartCore(ctx context.Context) error {
-	return c.post(ctx, longCall, "/core/restart", map[string]any{})
+	err := c.post(ctx, longCall, "/core/restart", map[string]any{})
+	var refusal *Refusal
+	if errors.As(err, &refusal) && strings.HasPrefix(refusal.Message, "Container homeassistant not found") {
+		return c.StartCore(ctx) // makes a new one
+	}
+	return err
 }
 
 // SafeMode uses rebuild, as that also works when the container is gone.

@@ -135,7 +135,7 @@ func TestLanguages(t *testing.T) {
 // Every name that can be on the page needs a text.
 func TestPageKnowsAllNames(t *testing.T) {
 	names := []string{"what_web"}
-	for _, what := range []string{"status", "diagnose", "log", "restart-tunnel", "restart-core", "safe-mode", "core-version", "hold-core", "release-core", "reboot"} {
+	for _, what := range []string{"status", "diagnose", "log", "restart-tunnel", "restart-core", "safe-mode", "core-version", "hold-core", "release-core", "delete-backups", "reboot"} {
 		names = append(names, "what_"+what)
 	}
 	for _, why := range []string{"tunnel-error", "tunnel-check", "core-down", "core-still-down"} {
@@ -145,6 +145,36 @@ func TestPageKnowsAllNames(t *testing.T) {
 		if languages["en"][name] == "" {
 			t.Errorf("no text for %s", name)
 		}
+	}
+}
+
+// Only a call after the first check that failed proves that the internet works.
+func TestCallBeforeAnOutageProvesNothing(t *testing.T) {
+	a := &app{Config: Config{Minute: time.Minute}}
+	for ago, want := range map[time.Duration]bool{2 * time.Minute: true, 5 * time.Minute: false} {
+		a.call.worked = time.Now().Add(-ago)
+		if a.calledLately() != want {
+			t.Errorf("a call of %s ago", ago)
+		}
+	}
+}
+
+func TestStartsWithoutPlaceForTheIdentity(t *testing.T) {
+	data, trust := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(data, "options.json"), []byte("{}"), 0o600)
+	os.WriteFile(filepath.Join(trust, "operators"), []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test\n"), 0o600)
+	os.WriteFile(filepath.Join(trust, "servers"), []byte("https://lifeline.example\n"), 0o600)
+	os.Mkdir(filepath.Join(data, "identity"), 0o700) // can't be read, and can't be replaced
+	a, err := prepare(Config{Data: data, Trust: trust, Minute: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.id) != 19 {
+		t.Errorf("ID %q", a.id)
+	}
+	// Who waited for minutes at the service also needs time for a PIN
+	if a.direct.Login > 30*time.Second || a.relayed.Login < 2*time.Minute {
+		t.Errorf("time to log in: %s direct, %s through the service", a.direct.Login, a.relayed.Login)
 	}
 }
 

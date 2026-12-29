@@ -68,6 +68,8 @@ func state(d message.Device, now time.Time) string {
 		return "SILENT"
 	case !d.Message.CoreReachable:
 		return "CORE DOWN"
+	case d.Message.SupervisorDown():
+		return "SUPERVISOR DOWN"
 	case d.Message.TunnelDown():
 		return "TUNNEL DOWN"
 	}
@@ -81,6 +83,12 @@ func warnings(d message.Device) (list []string) {
 	}
 	if m.SupervisorState != "running" {
 		list = append(list, "Supervisor "+m.SupervisorState)
+	}
+	if m.CoreSafeMode {
+		list = append(list, "Core in safe mode")
+	}
+	if !m.RemoteAccess {
+		list = append(list, "access is off")
 	}
 	if m.Tunnel != "started" {
 		list = append(list, "tunnel app "+m.Tunnel)

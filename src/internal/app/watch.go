@@ -2,15 +2,12 @@ package app
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,8 +17,9 @@ import (
 // view is how the device looked a moment ago.
 type view struct {
 	at       time.Time       // zero before the first look
-	info     supervisor.Info // empty when the Supervisor does not answer
+	info     supervisor.Info // the state is empty when the Supervisor does not answer
 	core     supervisor.Core // the last that is known, like the ones below
+	coreAt   string          // the address where Core listens, empty when it does nowhere
 	coreUp   bool
 	jobs     []supervisor.Job
 	tunnel   supervisor.App
@@ -50,11 +48,15 @@ func (a *app) look() view {
 // watch looks at the device every minute and repairs what the rules say.
 func (a *app) watch(ctx context.Context) {
 	for {
+		start := time.Now()
 		beat(&a.watchBeat)
 		v, check, err := a.refresh(ctx)
 		if problem := fmt.Sprint(err); err != nil && problem != a.problem {
 			log.Print(problem)
 			a.problem = problem
+		}
+		if !v.coreUp {
+			a.setSafeMode(false)
 		}
 		if err == nil {
 			a.problem = ""
@@ -63,7 +65,11 @@ func (a *app) watch(ctx context.Context) {
 				a.repair(ctx, v, check)
 			}
 		}
-		if !sleep(ctx, a.Minute) {
+		// Just under a minute: with TLS, Core drops who says nothing for longer
+		if a.inSafeMode() && !stayedUp(ctx, v.coreAt, a.Minute*29/30) {
+			a.setSafeMode(false)
+		}
+		if !sleep(ctx, a.Minute-time.Since(start)) {
 			return
 		}
 	}
@@ -86,8 +92,10 @@ func (a *app) configure(ctx context.Context) {
 func (a *app) refresh(ctx context.Context) (view, string, error) {
 	v := a.look()
 	info, err := a.Supervisor.Info(ctx)
-	v.info = info
-	if err == nil {
+	if err != nil {
+		v.info.State = ""
+	} else {
+		v.info = info
 		var core supervisor.Core
 		if core, err = a.Supervisor.Core(ctx); err == nil {
 			v.core = core
@@ -105,11 +113,11 @@ func (a *app) refresh(ctx context.Context) (view, string, error) {
 	if free, err := a.Supervisor.DiskFree(ctx); err == nil {
 		v.diskFree = free
 	}
-	v.coreUp = answers(ctx, v.core)
 	check := a.checkTunnel(ctx)
 	if check != "" {
 		v.check = check
 	}
+	v.coreAt, v.coreUp = a.reachCore(ctx, v.core)
 	v.at = time.Now()
 
 	a.mu.Lock()
@@ -139,41 +147,6 @@ func tunnelApps(apps []supervisor.App, choice string) []supervisor.App {
 		text := strings.ToLower(app.Slug + " " + app.Name)
 		return !strings.Contains(text, "newt") && !strings.Contains(text, "pangolin")
 	})
-}
-
-func coreAddress(core supervisor.Core) string {
-	if core.Address == "" || core.Port == 0 {
-		return "172.30.32.1:8123" // until the Supervisor told us
-	}
-	return net.JoinHostPort(core.Address, strconv.Itoa(core.Port))
-}
-
-// answers is true with any answer, also an error page: the web server of Core
-// runs then.
-func answers(ctx context.Context, core supervisor.Core) bool {
-	scheme := "http://"
-	if core.SSL {
-		scheme = "https://"
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+coreAddress(core)+"/", nil)
-	if err != nil {
-		return false
-	}
-	client := http.Client{
-		Timeout: 10 * time.Second,
-		Transport: &http.Transport{
-			DisableKeepAlives: true,
-			// The certificate is for another name. We send and believe nothing here
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return false
-	}
-	response.Body.Close()
-	return true
 }
 
 // checkTunnel fetches our own page through the tunnel, every five minutes.
@@ -226,7 +199,9 @@ func (a *app) repair(ctx context.Context, v view, check string) {
 	o := observation{
 		running:     v.info.State == "running",
 		busy:        len(v.jobs) > 0,
+		otherWork:   slices.ContainsFunc(v.jobs, func(j supervisor.Job) bool { return !j.StartsCore() }),
 		coreUp:      v.coreUp,
+		coreHidden:  a.coreHidden.Swap(false),
 		coreManaged: v.core.Boot && v.core.Watchdog,
 		tunnel:      v.tunnel.State,
 		check:       check,
@@ -243,8 +218,12 @@ func (a *app) repair(ctx context.Context, v view, check string) {
 	}
 	a.journal.add(entry{Time: time.Now(), What: what, Why: why})
 	go func() {
-		if err := a.do(context.WithoutCancel(ctx), what, ""); err != nil {
+		ctx := context.WithoutCancel(ctx)
+		if err := a.do(ctx, what, ""); err != nil {
 			a.journal.add(entry{Time: time.Now(), What: what, Why: why, Failed: err.Error()})
+		} else if what == "restart-core" {
+			address, _ := a.reachCore(ctx, v.core)
+			a.coreHidden.Store(address == "")
 		}
 	}()
 }
@@ -262,7 +241,11 @@ func (a *app) do(ctx context.Context, what, version string) error {
 	case "restart-core":
 		return s.RestartCore(ctx)
 	case "safe-mode":
-		return s.SafeMode(ctx)
+		if err := s.SafeMode(ctx); err != nil {
+			return err
+		}
+		a.setSafeMode(true)
+		return nil
 	case "core-version":
 		if err := s.InstallCore(ctx, version); err != nil {
 			// After a Core that was broken the Supervisor also says that a good
@@ -273,7 +256,17 @@ func (a *app) do(ctx context.Context, what, version string) error {
 			}
 		}
 		// When Core did not run, the update only downloaded it
-		return s.StartCore(ctx)
+		if err := s.StartCore(ctx); err != nil {
+			return err
+		}
+		// The Supervisor also says that all went well when it had to go back
+		core, err := s.Core(ctx)
+		if err == nil && core.Version != version {
+			err = fmt.Errorf("version %s did not start, so the Supervisor put %s back", version, core.Version)
+		}
+		return err
+	case "delete-backups":
+		return a.deleteBackups(ctx)
 	case "hold-core":
 		if err := s.CoreOnBoot(ctx, false); err != nil {
 			return err
@@ -288,6 +281,27 @@ func (a *app) do(ctx context.Context, what, version string) error {
 		return s.Reboot(ctx)
 	}
 	return fmt.Errorf("%s changes nothing", what)
+}
+
+// deleteBackups keeps the newest backup with Core in it, or just the newest.
+func (a *app) deleteBackups(ctx context.Context) error {
+	backups, err := a.Supervisor.Backups(ctx)
+	if err != nil {
+		return err
+	}
+	if len(backups) < 2 {
+		return errors.New("there is no older backup on this device")
+	}
+	keep := max(0, slices.IndexFunc(backups, func(b supervisor.Backup) bool { return b.Content.Core }))
+	for i, backup := range backups {
+		if i == keep {
+			continue
+		}
+		if err := a.Supervisor.DeleteBackup(ctx, backup); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func errNoTunnel(why string) error {

@@ -31,9 +31,9 @@ var clientName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // config is the file config. The clients are in known_hosts, with the key of
 // their device: that is all we need to know of them.
 type config struct {
-	URL   string `json:"url"`
-	Key   string `json:"key,omitempty"`
-	Agent string `json:"agent,omitempty"`
+	URLs  []string `json:"urls"` // of the service, the main one first
+	Key   string   `json:"key,omitempty"`
+	Agent string   `json:"agent,omitempty"`
 
 	dir   string
 	known map[string]ssh.PublicKey
@@ -95,47 +95,59 @@ func (c *config) save() error {
 	if err != nil {
 		return err
 	}
-	settings, err := c.sshConfig()
-	if err != nil {
-		return err
-	}
 	var hosts strings.Builder
 	for _, name := range append(c.clients(), serviceName) {
 		fmt.Fprintf(&hosts, "%s %s\n", name, message.AuthorizedKey(c.known[name]))
 	}
 	return errors.Join(
 		disk.Write(c.file("known_hosts"), []byte(hosts.String())),
-		disk.Write(c.file("ssh_config"), []byte(settings)),
+		c.writeSSHConfig(),
 		disk.Write(c.file("config"), append(data, '\n')),
 	)
 }
 
-func (c *config) setup(ctx context.Context, url, fingerprint, keyFile, agent string) error {
-	url, err := trust.ServiceURL(url)
+func (c *config) writeSSHConfig() error {
+	settings, err := c.sshConfig()
 	if err != nil {
 		return err
 	}
+	if now, err := os.ReadFile(c.file("ssh_config")); err == nil && string(now) == settings {
+		return nil
+	}
+	return disk.Write(c.file("ssh_config"), []byte(settings))
+}
+
+func (c *config) setup(ctx context.Context, urls []string, fingerprint, keyFile, agent string) error {
 	if keyFile != "" {
-		if keyFile, err = filepath.Abs(keyFile); err != nil {
+		full, err := filepath.Abs(keyFile)
+		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(keyFile); err != nil {
+		if _, err := os.Stat(full); err != nil {
 			return err
 		}
+		keyFile = full
 	}
-	conn, _, err := dialService(ctx, url)
-	if err != nil {
-		return err
+	c.URLs, c.Key, c.Agent = nil, keyFile, agent
+	for _, url := range urls {
+		url, err := trust.ServiceURL(url)
+		if err != nil {
+			return err
+		}
+		conn, _, err := dialService(ctx, []string{url})
+		if err != nil {
+			return err
+		}
+		key, err := serverKey(conn)
+		if err != nil {
+			return err
+		}
+		if found := ssh.FingerprintSHA256(key); found != fingerprint {
+			return fmt.Errorf("%s is not our service, or its key changed. It has the key\n  %s\nand not\n  %s", url, found, fingerprint)
+		}
+		c.URLs = append(c.URLs, url)
+		c.known[serviceName] = key
 	}
-	key, err := serverKey(conn)
-	if err != nil {
-		return err
-	}
-	if found := ssh.FingerprintSHA256(key); found != fingerprint {
-		return fmt.Errorf("this is not our service, or its key changed. It has the key\n  %s\nand not\n  %s", found, fingerprint)
-	}
-	c.URL, c.Key, c.Agent = url, keyFile, agent
-	c.known[serviceName] = key
 	if err := c.save(); err != nil {
 		return err
 	}
@@ -182,6 +194,11 @@ func (c *config) ssh(name, via string) (*exec.Cmd, error) {
 	}
 	if c.known[name] == nil {
 		return nil, fmt.Errorf("there is no client %q. lifeline list shows them, lifeline add makes one", name)
+	}
+	// It has the path of this program in it, which changes with a new version, and
+	// the one of this folder, which can come from a backup of another computer
+	if err := c.writeSSHConfig(); err != nil {
+		return nil, err
 	}
 	args := []string{"-F", c.file("ssh_config")}
 	if via != "" {

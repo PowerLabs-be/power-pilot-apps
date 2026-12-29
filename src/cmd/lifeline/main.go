@@ -21,7 +21,7 @@ import (
 
 const usage = `lifeline: help a client whose system can't be reached
 
-  lifeline setup <url> <key of the service> [--key file] [--agent socket]
+  lifeline setup <url> [<fallback url>] <key of the service> [--key file] [--agent socket]
   lifeline list
   lifeline add <client> <device ID>       use the ID on the client's Lifeline page
   lifeline remove <client>
@@ -35,7 +35,10 @@ func main() {
 	if err := run(os.Args[1:]); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			os.Exit(exit.ExitCode()) // ssh or the device said why
+			if exit.ExitCode() == 255 { // of ssh itself, and not of the device
+				fmt.Fprintln(os.Stderr, "lifeline: no connection. When you were late with your key or the service just restarted, run it again.")
+			}
+			os.Exit(exit.ExitCode())
 		}
 		fmt.Fprintln(os.Stderr, "lifeline:", err)
 		os.Exit(1)
@@ -74,12 +77,13 @@ func run(args []string) error {
 	ctx := context.Background()
 	switch args[0] {
 	case "setup":
-		if err := need(2); err != nil {
-			return err
+		if len(words) < 2 {
+			return need(2)
 		}
-		return c.setup(ctx, words[0], words[1], *key, *agent)
+		last := len(words) - 1
+		return c.setup(ctx, words[:last], words[last], *key, *agent)
 	case "proxy":
-		return proxy(ctx, c.URL)
+		return proxy(ctx, c.URLs)
 	case "list":
 		return list(c)
 	case "add":
@@ -157,7 +161,7 @@ func runCommand(c *config, name, line, via string) error {
 	parsed, err := command.Parse(line)
 	var needsYes command.NeedsYes
 	if errors.As(err, &needsYes) {
-		fmt.Printf("%s for %s. %s\nGo on? [y/N] ", parsed.Name, name, needsYes.Interrupts)
+		fmt.Printf("%s for %s. %s\nGo on? [y/N] ", parsed.Name, name, needsYes.Warning)
 		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if answer = strings.ToLower(strings.TrimSpace(answer)); answer != "y" && answer != "yes" {
 			return errors.New("stopped, nothing was done")

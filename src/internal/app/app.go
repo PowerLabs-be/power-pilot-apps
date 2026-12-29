@@ -55,6 +55,7 @@ type state struct {
 	Configured  bool   `json:"configured"` // the first start is done
 	CheckWorked string `json:"check_worked,omitempty"`
 	Repairs     memory `json:"repairs"`
+	SafeMode    bool   `json:"safe_mode,omitempty"` // we started Core in it, and it did not restart since then
 }
 
 type app struct {
@@ -66,7 +67,8 @@ type app struct {
 	servers   []string
 	journal   *journal
 	internet  *internet
-	access    *access.Server
+	direct    *access.Server
+	relayed   *access.Server
 	relays    chan struct{} // a slot for each connection through the service
 
 	mu     sync.Mutex // for the ones below
@@ -81,6 +83,8 @@ type app struct {
 	repairs   repairs
 	nextCheck time.Time
 	problem   string
+
+	coreHidden atomic.Bool // see observation
 
 	watchBeat, phoneBeat atomic.Pointer[time.Time]
 }
@@ -107,7 +111,7 @@ func Run(ctx context.Context, config Config) error {
 			return err
 		}
 		defer direct.Close()
-		go a.access.Listen(direct, maxConnections, a)
+		go a.direct.Listen(direct, maxConnections, a)
 	}
 
 	var loops sync.WaitGroup
@@ -142,15 +146,22 @@ func prepare(config Config) (*app, error) {
 		return nil, fmt.Errorf("options: %w", err)
 	}
 	if a.identity, err = disk.Key(filepath.Join(a.Data, "identity")); err != nil {
-		return nil, err
+		// Reachable under a new ID until the next start beats not reachable
+		log.Printf("can't keep the identity: %v", err)
 	}
 	hostKey, err := ssh.NewSignerFromKey(a.identity)
 	if err != nil {
 		return nil, err
 	}
 	a.id = trust.DeviceID(hostKey.PublicKey())
-	a.access = access.New(hostKey, a.operators)
-	a.access.Login, a.access.Idle, a.access.Total = 20*time.Second, 15*a.Minute, 60*a.Minute
+	a.direct, a.relayed = access.New(hostKey, a.operators), access.New(hostKey, a.operators)
+	for _, server := range []*access.Server{a.direct, a.relayed} {
+		server.Idle, server.Total = 15*a.Minute, 60*a.Minute
+	}
+	a.direct.Login = 20 * time.Second
+	// The operator waited for minutes and then needs his PIN. The service only lets
+	// operators get this far, so nobody else can keep us busy with it
+	a.relayed.Login = 2 * time.Minute
 	a.loadState()
 	return a, nil
 }

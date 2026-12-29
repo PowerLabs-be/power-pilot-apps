@@ -112,7 +112,7 @@ func TestCoreDown(t *testing.T) {
 func TestCoreDownOnPurposeOrBusy(t *testing.T) {
 	for name, change := range map[string]func(*observation){
 		"on hold or without watchdog": func(o *observation) { o.coreManaged = false },
-		"update or restore":           func(o *observation) { o.busy = true },
+		"update or restore":           func(o *observation) { o.busy, o.otherWork = true, true },
 		"Supervisor still starting":   func(o *observation) { o.running = false },
 	} {
 		d := newDevice()
@@ -127,9 +127,9 @@ func TestCoreDownOnPurposeOrBusy(t *testing.T) {
 
 func TestTimeOfAnUpdateDoesNotCount(t *testing.T) {
 	d := newDevice()
-	d.seen.coreUp, d.seen.busy = false, true
+	d.seen.coreUp, d.seen.busy, d.seen.otherWork = false, true, true
 	d.minutes(60)
-	d.seen.busy = false
+	d.seen.busy, d.seen.otherWork = false, false
 	d.minutes(29)
 	d.want(t)
 }
@@ -143,7 +143,47 @@ func TestCoreThatDiesAgainAndAgain(t *testing.T) {
 		d.minutes(20)
 	}
 	// Never up for an hour, so this is one problem: one restart, one safe mode
-	d.want(t, "30m0s restart-core core-down", "1h30m0s safe-mode core-still-down")
+	d.want(t, "30m0s restart-core core-down", "1h20m0s safe-mode core-still-down")
+}
+
+// As seen on a real device with an integration that blocks Core some minutes
+// after each start: the Supervisor restarts it, and is busy with that for a while.
+func TestCoreThatHangsAfterEachStart(t *testing.T) {
+	d := newDevice()
+	for range 7 * 24 * 5 {
+		d.seen.coreUp = true
+		d.minutes(4)
+		d.seen.coreUp = false
+		d.minutes(4)
+		d.seen.busy = true
+		d.minutes(4)
+		d.seen.busy = false
+	}
+	d.want(t, "52m0s restart-core core-down", "1h40m0s safe-mode core-still-down")
+}
+
+func TestCoreThatIsRestartedOften(t *testing.T) {
+	d := newDevice()
+	for range 100 {
+		d.seen.coreUp = false
+		d.minutes(5)
+		d.seen.coreUp = true
+		d.minutes(7)
+	}
+	d.want(t)
+}
+
+// Core can listen where we can't reach it. The Supervisor can, so a restart works
+// but we don't see it. Safe mode would switch things off for nothing.
+func TestNoSafeModeForCoreThatRunsOutOfSight(t *testing.T) {
+	d := newDevice()
+	d.seen.coreUp = false
+	d.minutes(31)
+	d.seen.coreHidden = true
+	d.minutes(1)
+	d.seen.coreHidden = false
+	d.minutes(3000)
+	d.want(t, "30m0s restart-core core-down")
 }
 
 func TestSafeModeOnceADay(t *testing.T) {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,7 +19,8 @@ func (a *app) Forward(ctx context.Context, operator, host string, _ uint32) (io.
 	address := a.Web
 	switch host {
 	case "core":
-		address = coreAddress(a.look().core)
+		v := a.look()
+		address = cmp.Or(v.coreAt, coreAddress(v.core))
 		a.noteWeb(operator)
 	case "page":
 		if _, port, _ := net.SplitHostPort(address); port != "" {
@@ -132,6 +134,9 @@ func (a *app) status(out io.Writer) {
 		up = "DOES NOT ANSWER"
 	}
 	line("Core", "%s  %s", v.core.Version, up)
+	if a.inSafeMode() {
+		line("", "in safe mode, custom integrations are off until it restarts")
+	}
 	if v.held() {
 		line("", "is on hold, release-core starts it")
 	} else if !v.core.Watchdog {

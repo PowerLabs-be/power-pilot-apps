@@ -11,7 +11,10 @@ const (
 	tunnelCheckTime = 10
 	tunnelChecks    = 3
 	tunnelPerDay    = 3
-	coreDownTime    = 30
+	// Core is down after so many minutes in an hour. Not in a row: a Core that hangs
+	// after each start gets restarted by the Supervisor, and is up for a while
+	coreDownTime = 30
+	coreWindow   = 60
 	// Core counts as repaired after this. Shorter, and a Core that dies again and
 	// again would be restarted without end.
 	coreStableTime = 60
@@ -25,7 +28,9 @@ var tunnelPauses = [tunnelPerDay - 1]int{10, 60}
 type observation struct {
 	running     bool   // the Supervisor finished starting, and no backup or restore runs
 	busy        bool   // with an update, backup, restart...
+	otherWork   bool   // busy with more than a start of Core
 	coreUp      bool   // it gives any answer on its port
+	coreHidden  bool   // the Supervisor just restarted Core and saw it run, but for us it listens nowhere
 	coreManaged bool   // Core should run: its start on boot and watchdog are on
 	tunnel      string // state of the tunnel app
 	check       string // result of a new check through the tunnel, empty without one
@@ -37,10 +42,16 @@ const (
 	checkFailed = "failed"
 )
 
+// The steps to repair Core
+const (
+	coreRestarted = 1 + iota
+	coreGivenUp   // after safe mode, or when a restart can't help
+)
+
 // memory is what a restart of the device must not make us forget.
 type memory struct {
 	TunnelRestarts []time.Time `json:"tunnel_restarts,omitempty"`
-	CoreStep       int         `json:"core_step,omitempty"` // 1 restarted, 2 tried safe mode
+	CoreStep       int         `json:"core_step,omitempty"`
 	SafeMode       time.Time   `json:"safe_mode,omitzero"`
 	Last           string      `json:"last,omitempty"`
 	LastAt         time.Time   `json:"last_at,omitzero"`
@@ -54,8 +65,8 @@ type repairs struct {
 	tunnelError time.Time // since when, like the ones below. Zero when not so
 	checkFailed time.Time
 	checkFails  int
-	coreDown    time.Time
 	coreUp      time.Time
+	coreDown    []time.Time // the looks in the last hour that found Core down
 }
 
 // next returns the command to repair the device with, and why.
@@ -109,17 +120,24 @@ func (r *repairs) core(now time.Time, o observation) (what, why string) {
 	if r.lasted(r.coreUp, now, coreStableTime) {
 		r.CoreStep = 0
 	}
-	// Starting, updating and restoring all have a Core that is down for a while
-	since(&r.coreDown, now, !o.coreUp && o.running && !o.busy && o.coreManaged)
-	if !r.lasted(r.coreDown, now, coreDownTime) {
+	if o.coreHidden {
+		r.CoreStep = coreGivenUp
+	}
+	r.coreDown = slices.DeleteFunc(r.coreDown, func(t time.Time) bool { return r.lasted(t, now, coreWindow) })
+	// An update or a restore has a Core that is down for a while
+	if o.coreUp || !o.running || !o.coreManaged || o.otherWork {
+		return "", ""
+	}
+	r.coreDown = append(r.coreDown, now)
+	if o.busy || len(r.coreDown) <= coreDownTime {
 		return "", ""
 	}
 	switch {
 	case r.CoreStep == 0:
-		r.CoreStep, r.coreDown = 1, now
+		r.CoreStep, r.coreDown = coreRestarted, []time.Time{now}
 		return "restart-core", "core-down"
-	case r.CoreStep == 1 && (r.SafeMode.IsZero() || r.lasted(r.SafeMode, now, day)):
-		r.CoreStep, r.coreDown, r.SafeMode = 2, now, now
+	case r.CoreStep == coreRestarted && (r.SafeMode.IsZero() || r.lasted(r.SafeMode, now, day)):
+		r.CoreStep, r.coreDown, r.SafeMode = coreGivenUp, []time.Time{now}, now
 		return "safe-mode", "core-still-down"
 	}
 	return "", ""
