@@ -66,9 +66,9 @@ func TestCertificates(t *testing.T) {
 	}{
 		"good":                       {ours, "localhost", past, future, true, false},
 		"clock behind":               {ours, "localhost", now.AddDate(0, 1, 0), future, true, true},
-		"clock ahead":                {ours, "localhost", past, now.AddDate(0, -1, 0), true, true},
+		"expired":                    {ours, "localhost", past, now.AddDate(0, -1, 0), false, false},
 		"other name":                 {ours, "evil.example", past, future, false, false},
-		"other name and date":        {ours, "evil.example", past, now.AddDate(0, -1, 0), false, false},
+		"other name and date":        {ours, "evil.example", now.AddDate(0, 1, 0), future, false, false},
 		"unknown authority":          {other, "localhost", past, future, false, false},
 		"unknown authority and date": {other, "localhost", now.AddDate(0, 1, 0), future, false, false},
 	} {
@@ -151,8 +151,8 @@ func TestAnswerOfCore(t *testing.T) {
 	}
 }
 
-// A chain where only one certificate in the middle is out of date
-func TestExpiredIntermediate(t *testing.T) {
+// The certificate in the middle also has a date
+func TestIntermediate(t *testing.T) {
 	root := newAuthority(t)
 	middle := authority{}
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -170,13 +170,17 @@ func TestExpiredIntermediate(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(root.cert)
 	chain := []*x509.Certificate{leaf, middle.cert}
-	if skipped, err := verify(chain, "a.example", roots, time.Now()); err != nil || !skipped {
+	if _, err := verify(chain, "a.example", roots, time.Now()); err == nil {
+		t.Error("accepted an expired one")
+	}
+	behind := leaf.NotBefore.AddDate(-5, 0, 0)
+	if skipped, err := verify(chain, "a.example", roots, behind); err != nil || !skipped {
 		t.Errorf("skipped %t, %v", skipped, err)
 	}
-	if _, err := verify(chain, "b.example", roots, time.Now()); err == nil {
+	if _, err := verify(chain, "b.example", roots, behind); err == nil {
 		t.Error("accepted another name")
 	}
-	if _, err := verify(chain, "", roots, time.Now()); err == nil {
+	if _, err := verify(chain, "", roots, behind); err == nil {
 		t.Error("accepted no name")
 	}
 }

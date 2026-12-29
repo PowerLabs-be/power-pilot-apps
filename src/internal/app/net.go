@@ -16,10 +16,10 @@ import (
 var publicDNS = []string{"9.9.9.9:53", "1.1.1.1:53"}
 
 // internet makes connections that also work with a broken DNS or a clock that is
-// wrong.
+// behind.
 type internet struct {
 	roots       *x509.CertPool // nil: those of the image
-	dateSkipped atomic.Bool    // the last certificate was only right on another date
+	dateSkipped atomic.Bool    // the last certificate was only right on a later date
 }
 
 // client only talks to the host of this address.
@@ -54,9 +54,9 @@ func (i *internet) client(address string) (*http.Client, error) {
 }
 
 // verify does the normal checks. A device without a battery for its clock can
-// start in the past, and has to reach us before its clock is right. So when only
-// the date is wrong it accepts the certificate, and says so. What that gives
-// away is small: nobody can command a device through this connection.
+// start in the past, and has to reach us before its clock is right. So it also
+// accepts a certificate that is only valid later, and says so. An expired one is
+// refused, as anywhere else.
 func verify(chain []*x509.Certificate, host string, roots *x509.CertPool, now time.Time) (dateSkipped bool, err error) {
 	if len(chain) == 0 || host == "" {
 		return false, errors.New("no certificate or no name to check")
@@ -67,6 +67,9 @@ func verify(chain []*x509.Certificate, host string, roots *x509.CertPool, now ti
 	}
 	if _, err = chain[0].Verify(options); err == nil {
 		return false, nil
+	}
+	if !now.Before(chain[0].NotBefore) {
+		return false, err
 	}
 	// Everything has to be right at the moment it was made
 	options.CurrentTime = chain[0].NotBefore
