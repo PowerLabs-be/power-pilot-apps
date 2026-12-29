@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="300">
+<title>Power Pilot Lifeline</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<main>
+<header>
+  <svg viewBox="50 50 700 700" aria-hidden="true"><path fill="#1EA851" d="M175 87h448v365h-166v-136h32v-93H311v497H175z"/><path fill="currentColor" d="M316 227h136v357h171v136H316z"/></svg>
+  <h1>Power Pilot Lifeline</h1>
+</header>
+
+{{if .Starting}}
+<section class="state">
+  <h2>{{.T.starting}}</h2>
+  <p>{{.T.starting_text}}</p>
+</section>
+{{else if .Problems}}
+<section class="state bad">
+  <h2>{{.T.trouble}}</h2>
+  {{range .Problems}}
+  <p>
+    {{index $.T (print "problem_" .)}}
+    {{if or (eq . "core") (eq . "tunnel")}}{{if $.Repair}}{{$.T.repairs}}{{else}}{{$.T.repairs_not}}{{end}}{{end}}
+  </p>
+  {{end}}
+</section>
+{{else}}
+<section class="state good">
+  <h2>{{.T.ok}}</h2>
+  <p>{{.T.ok_text}}</p>
+</section>
+{{end}}
+
+<section>
+  <h2>{{.T.id}}</h2>
+  <p class="id">{{.ID}}</p>
+  <p class="soft">{{.T.id_text}}</p>
+</section>
+
+{{if or .Repair .Phone .Access}}
+<section>
+  <h2>{{.T.does}}</h2>
+  <ul class="does">
+    {{if .Repair}}<li>{{.T.does_repair}}</li>{{end}}
+    {{if .Phone}}<li>{{.T.does_phone}}</li>{{end}}
+    {{if .Access}}<li>{{.T.does_access}}</li>{{end}}
+  </ul>
+</section>
+{{end}}
+
+<section>
+  <h2>{{.T.log}}</h2>
+  {{if .Log}}
+  {{template "log" args .T (first 10 .Log)}}
+  {{with after 10 .Log}}
+  <details>
+    <summary>{{$.T.log_older}}</summary>
+    {{template "log" args $.T .}}
+  </details>
+  {{end}}
+  {{else}}
+  <p class="soft">{{.T.log_none}}</p>
+  {{end}}
+</section>
+
+<section>
+  <h2>{{.T.who}}</h2>
+  {{if .Access}}
+  <ul>{{range .Operators}}<li>{{.}}</li>{{end}}</ul>
+  <p class="soft after">{{.T.who_text}}</p>
+  {{else}}
+  <p>{{.T.who_nobody}}</p>
+  {{end}}
+</section>
+
+<section>
+  <h2>{{.T.switches}}</h2>
+  <ul class="switches">
+    <li>{{.T.switch_repair}} {{template "switch" args .T .Repair}}</li>
+    <li>{{.T.switch_phone}} {{template "switch" args .T .Phone}}</li>
+    <li>{{.T.switch_access}} {{template "switch" args .T .Access}}</li>
+  </ul>
+  <p class="soft after">{{.T.switches_text}}</p>
+</section>
+
+<section>
+  <h2>{{.T.sent}}</h2>
+  {{if not .Phone}}
+  <p>{{.T.sent_off}}</p>
+  {{else if not .Sent}}
+  <p class="soft">{{.T.sent_none}}</p>
+  {{else}}
+  <p class="soft">{{if .SentFailed}}{{.T.sent_failed}}{{else}}{{.T.sent_at}}{{end}} {{.SentAt.Format .T.time}}</p>
+  <pre>{{.Sent}}</pre>
+  {{end}}
+</section>
+</main>
+</body>
+</html>
+{{define "switch"}}{{if index . 1}}<b class="on">{{(index . 0).on}}</b>{{else}}<b class="off">{{(index . 0).off}}</b>{{end}}{{end}}
+{{define "log"}}
+  {{$t := index . 0}}
+  <ul class="log">
+    {{range index . 1}}
+    <li>
+      <time>{{.Time.Format $t.time}}</time>
+      {{index $t (print "what_" .What)}}{{with .Detail}} {{.}}{{end}},
+      {{if .By}}{{$t.by}} {{.By}}{{else}}{{$t.by_itself}}{{end}}{{if .Why}},
+      {{$t.because}} {{index $t (print "why_" .Why)}}{{end}}.
+      {{if .Failed}}<span class="failed">{{$t.failed}}</span>{{end}}
+    </li>
+    {{end}}
+  </ul>
+{{end}}

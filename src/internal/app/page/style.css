@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light dark;
+  --back: #f3f5f4;
+  --card: #ffffff;
+  --text: #1c2420;
+  --soft: #5b6660;
+  --line: #dfe5e1;
+  --green: #14793a;
+  --mark: #1ea851;
+  --orange: #a34a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #111513;
+    --card: #1b211e;
+    --text: #e6ebe8;
+    --soft: #a3aea8;
+    --line: #2f3833;
+    --green: #4ccb7c;
+    --orange: #ffad66;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--back);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 44rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+header { display: flex; align-items: center; gap: .6rem; margin: .25rem 0 1.25rem; }
+header svg { width: 2.25rem; height: 2.25rem; flex: none; }
+h1 { font-size: 1.2rem; margin: 0; }
+h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1.1rem 1.25rem; margin: 0 0 1rem; }
+p { margin: 0 0 .5rem; }
+section > :last-child { margin-bottom: 0; }
+.soft, time { color: var(--soft); }
+.state { border-left: .4rem solid var(--soft); }
+.state h2 { font-size: 1.4rem; line-height: 1.3; }
+.good { border-left-color: var(--mark); }
+.good h2 { color: var(--green); }
+.bad { border-left-color: var(--orange); }
+.bad h2 { color: var(--orange); }
+.id {
+  font: 600 clamp(1.15rem, 5.6vw, 1.9rem)/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  user-select: all;
+  -webkit-user-select: all;
+}
+ul { margin: 0; padding: 0; list-style: none; }
+li + li { border-top: 1px solid var(--line); }
+li { padding: .55rem 0; }
+li:first-child { padding-top: .2rem; }
+li:last-child { padding-bottom: 0; }
+.does { padding-left: 1.1rem; list-style: disc; }
+.does li { border: 0; padding: .15rem 0; }
+.log time { display: block; font-size: .85rem; }
+details { border-top: 1px solid var(--line); margin-top: .55rem; }
+summary { cursor: pointer; padding: .55rem 0; color: var(--soft); }
+.failed { color: var(--orange); }
+.switches li { display: flex; justify-content: space-between; gap: 1rem; }
+.switches b { flex: none; }
+.on { color: var(--green); }
+.off { color: var(--orange); }
+.after { margin-top: .8rem; }
+pre {
+  background: var(--back);
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  padding: .75rem;
+  margin: .5rem 0 0;
+  font: .82rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
