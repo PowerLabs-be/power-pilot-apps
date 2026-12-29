@@ -1,0 +1,16 @@
+configuration:
+  repair:
+    name: Repair by itself
+    description: Restart Power Pilot or the tunnel app when they stop working. At most a few times a day, and never during an update or backup.
+  phone_home:
+    name: Tell our service how the system is doing
+    description: A short technical message every ten minutes. The Lifeline page shows the last one exactly as it was sent.
+  remote_access:
+    name: Let technicians connect
+    description: Only technicians with a key that is on the Lifeline page. When this is off, nobody can switch it on from outside.
+  tunnel_app:
+    name: Tunnel app
+    description: Only needed when Lifeline can't find it by itself. The last part of the address of that app, like a1b2c3d4_newt.
+  tunnel_check_url:
+    name: Address to check the tunnel
+    description: The address on the internet that leads through the tunnel to /alive of Lifeline. Lifeline restarts the tunnel app when this stops working.
