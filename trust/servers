@@ -1,0 +1,5 @@
+# The addresses of the Lifeline service, one a line, only https.
+# The first one is the main address. Put a fallback on another domain, at
+# another registrar: https://lifeline.example.org
+#
+# No image can be built while this file has no address.

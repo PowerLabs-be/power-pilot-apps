@@ -1,0 +1,7 @@
+# The public keys of the people who may help a device, one a line, as in
+# authorized_keys: <type> <key> <name>
+# The client sees the name on the Lifeline page, so choose it with care.
+# Types: sk-ssh-ed25519@openssh.com, sk-ecdsa-sha2-nistp256@openssh.com
+# (hardware keys, best) or ssh-ed25519. How to make them: docs/SETUP.md
+#
+# No image can be built while this file has no key.
