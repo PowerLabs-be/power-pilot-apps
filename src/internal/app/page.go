@@ -140,9 +140,10 @@ func (a *app) summary() summary {
 		}
 		return "repairs"
 	}
+	// Safe mode is the last step, and takes a while. At first we did not look yet
+	starting := len(v.jobs) > 0 || v.at.Before(done.LastAt)
 	s.Repairing = map[string]string{
-		// Safe mode is the last step, and takes a while
-		"core":   repairing(v.core.Boot && v.core.Watchdog && (done.CoreStep < coreGivenUp || len(v.jobs) > 0)),
+		"core":   repairing(v.core.Boot && v.core.Watchdog && (done.CoreStep < coreGivenUp || starting)),
 		"tunnel": repairing(len(done.TunnelRestarts) < tunnelPerDay),
 	}
 	return s
