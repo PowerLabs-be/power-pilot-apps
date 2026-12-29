@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -87,56 +88,129 @@ func TestDevices(t *testing.T) {
 	}
 }
 
-// All devices come back by themselves after the list is lost.
-func TestLostList(t *testing.T) {
+func newService(t *testing.T) *service {
 	trust := t.TempDir()
 	os.WriteFile(filepath.Join(trust, "operators"), []byte(message.AuthorizedKey(publicKey())+" test\n"), 0o600)
 	s, err := open(Config{Data: t.TempDir(), Trust: trust})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return s
+}
+
+// call sends a message of a device from this address, and returns the status.
+func call(t *testing.T, s *service, key ed25519.PrivateKey, counter uint64, address string) int {
+	t.Helper()
+	body, _, err := message.Sign(message.Message{Boot: "a", Counter: counter}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return post(s, body, address)
+}
+
+func post(s *service, body []byte, address string) int {
+	r := httptest.NewRequest("POST", "/v1/poll", bytes.NewReader(body))
+	r.RemoteAddr = net.JoinHostPort(address, "5")
+	w := httptest.NewRecorder()
+	s.poll(w, r)
+	return w.Code
+}
+
+// All devices come back by themselves after the list is lost.
+func TestLostList(t *testing.T) {
+	s := newService(t)
 	const clients = 300
 	for i := range clients {
 		_, key, _ := ed25519.GenerateKey(nil)
-		body, _, err := message.Sign(message.Message{Boot: "a", Counter: 1}, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := httptest.NewRequest("POST", "/v1/poll", bytes.NewReader(body))
-		r.RemoteAddr = fmt.Sprintf("198.51.%d.%d:5", 100+i/250, i%250)
-		w := httptest.NewRecorder()
-		s.poll(w, r)
-		if w.Code != http.StatusOK {
-			t.Fatalf("device %d: %d %s", i, w.Code, w.Body)
+		if code := call(t, s, key, 1, fmt.Sprintf("198.51.%d.%d", 100+i/250, i%250)); code != http.StatusOK {
+			t.Fatalf("device %d: %d", i, code)
 		}
 	}
 }
 
+// Whatever strangers send, a device that the service knows gets its answer.
+func TestStrangersTakeNoCallsOfDevices(t *testing.T) {
+	s := newService(t)
+	_, device, _ := ed25519.GenerateKey(nil)
+	if code := call(t, s, device, 1, "192.0.2.1"); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	for i := range 300 {
+		stranger := fmt.Sprintf("2001:db8:%x::1", i)
+		for range 10 {
+			post(s, []byte("nonsense"), stranger)
+		}
+		for range 10 {
+			_, key, _ := ed25519.GenerateKey(nil)
+			call(t, s, key, 1, stranger)
+		}
+	}
+	if code := call(t, s, device, 2, "192.0.2.1"); code != http.StatusOK {
+		t.Errorf("a device we know: %d", code)
+	}
+	_, key, _ := ed25519.GenerateKey(nil)
+	if code := call(t, s, key, 1, "192.0.2.2"); code != http.StatusTooManyRequests {
+		t.Errorf("no limit on new devices: %d", code)
+	}
+}
+
+// Who does not log in can't keep operators out with a few addresses.
+func TestLoginsOfStrangers(t *testing.T) {
+	s := newService(t)
+	for i := range 30 {
+		stranger := clientAddress(from(fmt.Sprintf("[2001:db8:%x::1]:5", i)), 0)
+		for s.logins.take(stranger) {
+		}
+	}
+	if !s.logins.take(clientAddress(from("198.51.100.9:5"), 0)) {
+		t.Error("an operator can't log in")
+	}
+}
+
 func TestFullList(t *testing.T) {
-	d := openDevices(filepath.Join(t.TempDir(), "devices.json"))
+	file := filepath.Join(t.TempDir(), "devices.json")
+	d := openDevices(file)
 	start := time.Now()
 	now := start
-	hear := func(key ssh.PublicKey, counter uint64) string {
-		id, err := d.heard(message.Message{Key: message.AuthorizedKey(key), Boot: "a", Counter: counter}, key, now, yes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id
+	hear := func(key ssh.PublicKey, counter uint64) (string, error) {
+		return d.heard(message.Message{Key: message.AuthorizedKey(key), Boot: "a", Counter: counter}, key, now, yes)
 	}
-	real := publicKey()
-	id := hear(real, 1)
+	asked, _ := hear(publicKey(), 1) // and never calls again
+	if _, found := d.ask(asked); !found {
+		t.Fatal("does not know a new device")
+	}
+	calls := publicKey()
+	calling, _ := hear(calls, 1)
 	for i := range maxDevices + 10 {
 		now = now.Add(time.Second)
-		hear(publicKey(), 1)
+		if _, err := hear(publicKey(), 1); err != nil {
+			t.Fatal(err)
+		}
 		if i%100 == 0 {
-			hear(real, uint64(i+2))
+			hear(calls, uint64(i+2))
 		}
 	}
 	if len(d.all) != maxDevices {
 		t.Errorf("%d devices", len(d.all))
 	}
-	if known, _ := d.get(id); !known.FirstSeen.Equal(start) {
-		t.Error("made up devices pushed out a real one")
+	for _, id := range []string{asked, calling} {
+		if known := d.all[id]; known == nil || !known.FirstSeen.Equal(start) {
+			t.Error("made up devices pushed out a real one")
+		}
+	}
+
+	for id := range d.all {
+		d.ask(id)
+	}
+	if err := d.save(); err != nil {
+		t.Fatal(err)
+	}
+	d = openDevices(file)
+	if _, err := hear(publicKey(), 1); !errors.Is(err, errFull) || len(d.all) != maxDevices {
+		t.Errorf("dropped one that an operator asked for: %v", err)
+	}
+	if _, err := hear(calls, 1<<20); err != nil {
+		t.Errorf("a known device on a full list: %v", err)
 	}
 }
 
@@ -150,6 +224,10 @@ func TestLimiter(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("number %d: %t", i, got[i])
 		}
+	}
+	l = limiter{perAddress: 1, window: time.Minute}
+	if !l.allow(a, now) || l.allow(a, now) || !l.allow(b, now) {
+		t.Error("without a total")
 	}
 	s := slots{perAddress: 1, total: 5}
 	if !s.take(a) || s.take(a) || !s.take(b) {
@@ -181,7 +259,7 @@ func TestClientAddress(t *testing.T) {
 		"two proxies":              {from("10.0.0.1:5", "203.0.113.7, 198.51.100.9, 10.0.0.2"), 2, "198.51.100.9/32"},
 		"proxy without the header": {from("10.0.0.1:5"), 1, "10.0.0.1/32"},
 		"nonsense":                 {from("10.0.0.1:5", "hello"), 1, "10.0.0.1/32"},
-		"IPv6 is a whole home":     {from("[2001:db8:1:2:3::4]:5"), 0, "2001:db8:1:2::/64"},
+		"IPv6 is a whole customer": {from("[2001:db8:1:2:3::4]:5"), 0, "2001:db8:1::/48"},
 		"IPv4 in IPv6":             {from("[::ffff:192.0.2.1]:5"), 0, "192.0.2.1/32"},
 	} {
 		if got := clientAddress(test.request, test.proxies).String(); got != test.want {

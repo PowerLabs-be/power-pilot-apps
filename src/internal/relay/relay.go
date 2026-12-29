@@ -55,7 +55,7 @@ type service struct {
 	access  *access.Server
 
 	polls, newDevices limiter
-	sockets           slots
+	logins            slots // of operators, until they are logged in
 
 	mu      sync.Mutex // for the ones below
 	waiters map[string][]*waiter
@@ -134,13 +134,16 @@ func open(config Config) (*service, error) {
 		Config:  config,
 		devices: openDevices(filepath.Join(config.Data, "devices.json")),
 		access:  access.New(hostKey, operators),
-		polls:   limiter{perAddress: 120, total: 3000, window: time.Minute},
+		// Strangers can call too, so what they do may not count for a device we know.
+		// Behind one address there can be many, and each calls once a minute at most
+		polls: limiter{perAddress: 120, window: time.Minute},
 		// After the list is lost, all devices have to come back in one round of calls
 		newDevices: limiter{perAddress: 10, total: maxDevices, window: time.Hour},
-		sockets:    slots{perAddress: 10, total: 100},
-		waiters:    map[string][]*waiter{},
-		tickets:    map[string]ticket{},
-		busy:       map[string]time.Time{},
+		// Each can take half a MB, and together they have to fit in a small container
+		logins:  slots{perAddress: 5, total: 200},
+		waiters: map[string][]*waiter{},
+		tickets: map[string]ticket{},
+		busy:    map[string]time.Time{},
 	}
 	s.access.Login = time.Minute
 	s.access.Total = waitMax + 70*time.Minute // the device ends it after 60
@@ -297,16 +300,17 @@ func (s *service) tidy(now time.Time) {
 // operator gives an SSH connection to the service itself.
 func (s *service) operator(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	from := clientAddress(r, s.TrustedProxies)
-	if !s.sockets.take(from) {
+	if !s.logins.take(from) {
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return
 	}
-	defer s.sockets.free(from)
+	free := sync.OnceFunc(func() { s.logins.free(from) })
+	defer free()
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}
-	s.access.Serve(ctx, websocket.NetConn(ctx, ws, websocket.MessageBinary), &desk{s, ws})
+	s.access.Serve(ctx, websocket.NetConn(ctx, ws, websocket.MessageBinary), &desk{s, ws}, free)
 }
 
 // desk serves one operator who logged in.
@@ -343,7 +347,7 @@ func (d *desk) Forward(ctx context.Context, operator, host string, port uint32) 
 	if err != nil || port != 22 {
 		return nil, errors.New("only port 22 of a device ID")
 	}
-	known, found := d.devices.get(id)
+	known, found := d.devices.ask(id)
 	if !found {
 		return nil, errors.New("the service never heard of this device")
 	}

@@ -33,6 +33,7 @@ type device struct {
 	NextCall  time.Time       `json:"next_call"`
 	Boots     []boot          `json:"boots"` // the newest first
 	DoubledAt time.Time       `json:"doubled_at,omitzero"`
+	Asked     bool            `json:"asked,omitempty"` // an operator once waited for it
 	Message   message.Message `json:"message"`
 }
 
@@ -93,11 +94,8 @@ func (d *devices) heard(m message.Message, key ssh.PublicKey, now time.Time, may
 	defer d.mu.Unlock()
 	known := d.all[id]
 	if known == nil {
-		if !mayAdd() {
+		if !mayAdd() || len(d.all) >= maxDevices && !d.makeRoom() {
 			return "", errFull
-		}
-		if len(d.all) >= maxDevices {
-			d.forgetOldest()
 		}
 		known = &device{Key: m.Key, FirstSeen: now}
 	}
@@ -132,12 +130,16 @@ func (d *devices) expect(id string, at time.Time) {
 	}
 }
 
-func (d *devices) get(id string) (device, bool) {
+// ask returns a device, and remembers that an operator wanted it.
+func (d *devices) ask(id string) (device, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	known := d.all[id]
 	if known == nil {
 		return device{}, false
+	}
+	if !known.Asked {
+		known.Asked, d.changed = true, true
 	}
 	return *known, true
 }
@@ -153,16 +155,17 @@ func (d *devices) forget(id string) bool {
 	return true
 }
 
-// forgetOldest makes room by dropping the device that is silent for the longest
-// time. So a flood of made up devices pushes itself out, and not the real ones.
-func (d *devices) forgetOldest() {
+// makeRoom drops the device that is silent for the longest time. Anybody can make
+// up devices, so it never takes one that an operator once asked for.
+func (d *devices) makeRoom() bool {
 	oldest := ""
 	for id, known := range d.all {
-		if oldest == "" || known.LastSeen.Before(d.all[oldest].LastSeen) {
+		if !known.Asked && (oldest == "" || known.LastSeen.Before(d.all[oldest].LastSeen)) {
 			oldest = id
 		}
 	}
 	delete(d.all, oldest)
+	return oldest != ""
 }
 
 func (d *devices) forgetSilent(now time.Time) {

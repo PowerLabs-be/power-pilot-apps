@@ -168,13 +168,22 @@ func TestLimits(t *testing.T) {
 		t.Errorf("somebody who says nothing keeps his place: %v", err)
 	}
 
+	// Who is logged in takes no place of who still has to
 	address = start(t, key.PublicKey(), nil)
-	for range 2 {
+	for range 4 {
 		client, err := login(address, ssh.PublicKeys(key))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer client.Close()
+		client.SendRequest("hello", true, nil) // the answer comes after the place is free
+	}
+	for range 2 {
+		silent, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer silent.Close()
 	}
 	if _, err := login(address, ssh.PublicKeys(key)); err == nil {
 		t.Error("more connections than allowed")

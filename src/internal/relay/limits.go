@@ -11,8 +11,9 @@ import (
 // limiter counts per address and in total, in a fixed window. Addresses are only
 // in memory, and only until the window ends.
 type limiter struct {
-	perAddress, total int
-	window            time.Duration
+	perAddress int
+	total      int // zero is no limit
+	window     time.Duration
 
 	mu     sync.Mutex
 	ends   time.Time
@@ -26,7 +27,7 @@ func (l *limiter) allow(from netip.Prefix, now time.Time) bool {
 	if !now.Before(l.ends) {
 		l.ends, l.counts, l.all = now.Add(l.window), map[netip.Prefix]int{}, 0
 	}
-	if l.all >= l.total || l.counts[from] >= l.perAddress {
+	if l.total > 0 && l.all >= l.total || l.counts[from] >= l.perAddress {
 		return false
 	}
 	l.counts[from]++
@@ -83,7 +84,7 @@ func clientAddress(r *http.Request, proxies int) netip.Prefix {
 	address = address.Unmap().WithZone("")
 	bits := 32
 	if address.Is6() {
-		bits = 64 // what one home gets
+		bits = 48 // the most that one customer gets, a home often has less
 	}
 	prefix, _ := address.Prefix(bits)
 	return prefix

@@ -69,7 +69,7 @@ type app struct {
 	internet  *internet
 	direct    *access.Server
 	relayed   *access.Server
-	relays    chan struct{} // a slot for each connection through the service
+	relays    chan struct{} // a slot for each login through the service
 
 	mu     sync.Mutex // for the ones below
 	view   view
@@ -111,7 +111,7 @@ func Run(ctx context.Context, config Config) error {
 			return err
 		}
 		defer direct.Close()
-		go a.direct.Listen(direct, maxConnections, a)
+		go a.direct.Listen(direct, maxLogins, a)
 	}
 
 	var loops sync.WaitGroup
@@ -124,12 +124,12 @@ func Run(ctx context.Context, config Config) error {
 	return nil
 }
 
-// maxConnections holds for each of the two ways in. Any app on the device can
-// fill the direct one, and that may not block the way through the service.
-const maxConnections = 8
+// maxLogins at the same time, for each of the two ways in. Any app on the device
+// can fill the direct one, and that may not block the way through the service.
+const maxLogins = 8
 
 func prepare(config Config) (*app, error) {
-	a := &app{Config: config, internet: &internet{roots: config.Roots}, relays: make(chan struct{}, maxConnections), webNoted: map[string]time.Time{}}
+	a := &app{Config: config, internet: &internet{roots: config.Roots}, relays: make(chan struct{}, maxLogins), webNoted: map[string]time.Time{}}
 	a.journal = openJournal(filepath.Join(a.Data, "log.jsonl"))
 	var err error
 	if a.operators, err = trust.Operators(a.Trust); err != nil {

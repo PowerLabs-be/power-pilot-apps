@@ -10,6 +10,7 @@ import (
 	"log"
 	mathrand "math/rand/v2"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -205,11 +206,12 @@ func (a *app) relay(ctx context.Context, server, ticket string) {
 	select {
 	case a.relays <- struct{}{}:
 	default:
-		log.Print("too many operators at the same time")
+		log.Print("too many operators log in at the same time")
 		return
 	}
 	go func() {
-		defer func() { <-a.relays }()
+		free := sync.OnceFunc(func() { <-a.relays })
+		defer free()
 		client, err := a.internet.client(server)
 		if err != nil {
 			return
@@ -222,6 +224,6 @@ func (a *app) relay(ctx context.Context, server, ticket string) {
 			log.Printf("connecting to an operator: %v", err)
 			return
 		}
-		a.relayed.Serve(ctx, websocket.NetConn(ctx, ws, websocket.MessageBinary), a)
+		a.relayed.Serve(ctx, websocket.NetConn(ctx, ws, websocket.MessageBinary), a, free)
 	}()
 }

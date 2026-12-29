@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -58,7 +59,8 @@ func New(hostKey ssh.Signer, operators []trust.Operator) *Server {
 	return &Server{config: config}
 }
 
-// Listen serves at most max connections at the same time and refuses the rest.
+// Listen lets at most max connections log in at the same time and refuses the
+// rest. Who is logged in does not count anymore.
 func (s *Server) Listen(l net.Listener, max int, h Handler) error {
 	slots := make(chan struct{}, max)
 	for {
@@ -74,8 +76,9 @@ func (s *Server) Listen(l net.Listener, max int, h Handler) error {
 		select {
 		case slots <- struct{}{}:
 			go func() {
-				defer func() { <-slots }()
-				s.Serve(context.Background(), conn, h)
+				free := sync.OnceFunc(func() { <-slots })
+				defer free()
+				s.Serve(context.Background(), conn, h, free)
 			}()
 		default:
 			conn.Close()
@@ -83,8 +86,9 @@ func (s *Server) Listen(l net.Listener, max int, h Handler) error {
 	}
 }
 
-// Serve handles one connection until it ends.
-func (s *Server) Serve(ctx context.Context, conn net.Conn, h Handler) {
+// Serve handles one connection until it ends. It calls loggedIn when it knows that
+// this is an operator.
+func (s *Server) Serve(ctx context.Context, conn net.Conn, h Handler, loggedIn func()) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(s.Login))
 	client, channels, requests, err := ssh.NewServerConn(conn, s.config)
@@ -92,6 +96,7 @@ func (s *Server) Serve(ctx context.Context, conn net.Conn, h Handler) {
 		return
 	}
 	conn.SetDeadline(time.Time{})
+	loggedIn()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { client.Close() })()
